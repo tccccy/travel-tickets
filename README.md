@@ -1,6 +1,8 @@
-# 旅票夾
+# TripDeck
 
-離線旅行訂單夾，iPhone 和 Android 共用同一份程式。純靜態網頁，不需要安裝套件或編譯。
+離線旅行票夾，iPhone 和 Android 共用同一份程式。純靜態網頁，不需要安裝套件、編譯或伺服器。
+
+出示時一律先顯示官方原檔。TripDeck 自己的票卡只用來整理和查詢，不拿來驗票。
 
 ## 放上網（擇一，必須是 https）
 
@@ -26,25 +28,36 @@ Cloudflare Pages
 
 ## 更新程式
 
-改完檔案後，把 `sw.js` 的 `VERSION` 加一再上傳。手機連網打開一次會下載新版，再重開一次生效。訂單不會消失。
+改完檔案後，把 `sw.js` 的 `VERSION` 加一再上傳。所有檔案都抓齊，手機才會在首頁換上新版；少一個檔就繼續用舊版。票不會消失。
 
-不要更換網址：資料跟著網址走，換網址前先在設定頁製作備份。
+不要更換網址：資料跟著網址走，換了就讀不到。
+
+## 儲存
+
+- 資料庫 `travel-tickets`（第 4 版）：`bookings` 票、`files` 附件、`trips` 行程、`people` 旅伴與護照效期、`notes` 旅平險
+- 設定：localStorage，鍵都以 `travel-tickets:` 開頭
+- 快取：`travel-tickets-app-*` 程式、`travel-tickets-ocr-v1` 認字檔、`travel-tickets-inbox` 分享進來的檔案
+- 附件保留原檔，另存一張縮圖和有條碼那頁的清楚畫面，其他頁從原檔即時畫出來
+- 刪除的票留 30 天；舊版資料和備份會自動補上新欄位
+- 資料和備份都沒有加密。密碼鎖只擋畫面
+
+同一個 `帳號.github.io` 底下的網頁共用儲存空間，前綴只能避免撞名，擋不住其他網頁讀取。不要在這個帳號放來路不明的網頁。
 
 ## 檔案
 
 - `app.js`：畫面與路由
-- `data.js`：訂單欄位、時區、下一張票的判斷（`pickNext`）、資料庫、批次匯入
-- `files.js`：讀圖片與 PDF、找出 QR code
-- `backup.js`：備份與還原
-- `sw.js`：離線快取、Android 分享
-- `style.css`：樣式，顏色都在最上面的變數
-- `fonts/`：思源宋體、IBM Plex Mono（SIL OFL，授權在同一個資料夾）
-- `lib/`：pdf.js、jsQR、fflate（授權見 `lib/LICENSES.txt`）
+- `data.js`：欄位、時區、下一張票的判斷、資料庫、批次匯入
+- `files.js`：圖片、PDF、Wallet 票券，找條碼，做縮圖
+- `ocr.js`、`ocr/`：離線認字，中文和英文
+- `read.js`：從文字讀出日期、時間、訂單號
+- `trips.js`：分行程、分天、衝突、行事曆檔
+- `remind.js`：首頁提醒條
+- `sos.js`：緊急電話與官方來源，更新號碼時一起改 `CHECKED`
+- `lock.js`：密碼鎖與救援碼
+- `places.js`：城市、國家、時區對照
+- `i18n.js`：中英文字典、地區格式
+- `icons.js`、`style.css`、`backup.js`、`sw.js`
+- `fonts/`：思源宋體、IBM Plex Mono（SIL OFL）
+- `lib/`：pdf.js、jsQR、fflate、Motion、bwip-js、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
 
-## 資料欄位（第 2 版）
-
-第 1 版的資料會在打開時自動補上新欄位，第 1 版的備份檔也能還原。
-
-- `tz`、`endTz`：時區，例如 `Asia/Bangkok`；空白代表跟著手機所在地
-- `used`：標記用過的時間，0 代表還沒用
-- `remind`：出發前幾分鐘提醒，預設 60；網頁版還不會提醒，留給 App 版
+這個 repo 是公開的，不要把真實訂單、護照或 QR code 放進來。

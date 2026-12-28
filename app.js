@@ -1,22 +1,34 @@
-/* 旅票夾：畫面與路由。資料在 data.js，附件在 files.js，備份在 backup.js */
-import { TYPES, TEXT, ZONES, PROMPT, uid, zoneName, zoneOffset, phoneZone, validZone, wall, todayIn, validDate, dayDiff, han, fmtDate, startOf, finishOf, byStart, isDone, pickNext, pickAfter, normalize, getAll, getOne, filesOf, write, saveBooking, removeBooking, markUsed, dbError, parseImport } from './data.js';
-import { processFile, slides, MAX_PAGES } from './files.js';
-import { makeBackup, restore } from './backup.js';
+/* TripDeck：畫面與路由。資料在 data.js，附件在 files.js，備份在 backup.js */
+import { TYPES, TEXT, ZONES, PROMPT, KEEP_DAYS, uid, zoneName, zoneOffset, phoneZone, validZone, wall, todayIn, validDate, dayDiff, han, fmtDate, startOf, finishOf, cancelAt, byStart, isDone, pickNext, normalize, getAll, getRaw, getOne, getNote, getTrash, getFile, filesOf, fileOwners, daysLeft, write, saveBooking, removeBooking, bringBack, purge, sweep, markUsed, dbError, parseImport } from './data.js';
+import { processFile, slides, slim, sizeOf, thumb, MAX_PAGES, PASS } from './files.js';
+import { L, zh, locale, clock, h12, pref, setPref, GAP } from './i18n.js';
+import { makeBackup, restore, cleanPerson } from './backup.js';
+import { animate } from './lib/motion.js';
+import { groupTrips, conflicts, gaps, calendar, arrival, route as cities, cityOf } from './trips.js';
+import { place, citiesIn, CITY } from './places.js';
+import { guess } from './read.js';
+import { reminders } from './remind.js';
+import { SOS, EU_ONLY, EU_LOCAL, MOFA, CHECKED } from './sos.js';
+import { hasPin, validPin, setPin, clearPin, tryPin, waitFor } from './lock.js';
+import { ocrReady, getOcr, readImage } from './ocr.js';
+import { icon } from './icons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const view = $('#view');
+const view = $('#view'), sheet = $('#sheet');
+document.documentElement.lang = zh ? 'zh-Hant' : 'en'; document.body.dataset.clock = h12 ? '12' : '24';
+$('#confirm-no').textContent = L('取消'); sheet.setAttribute('aria-label', L('看內容')); $('#tabs').setAttribute('aria-label', L('主選單'));
 
 /* ---------- 小工具 ---------- */
 let toastT;
 function toast(s, undo) {
-  const t = $('#toast'); t.innerHTML = `<span>${esc(s)}</span>${undo ? '<button>復原</button>' : ''}`;
+  const t = $('#toast'); t.innerHTML = `<span>${esc(s)}</span>${undo ? L('<button>復原</button>') : ''}`;
   if (undo) $('button', t).onclick = () => { t.classList.remove('on'); undo(); };
   t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), undo ? 6000 : 2600);
 }
-function ask(text, yes) {
-  const d = $('#confirm'); $('#confirm-text').textContent = text; $('#confirm-yes').textContent = yes;
+function ask(text, yes, only = false) {
+  const d = $('#confirm'); $('#confirm-no').hidden = only; $('#confirm-text').textContent = text; $('#confirm-yes').textContent = yes;
   return new Promise(ok => {
     let r = false;
     $('#confirm-yes').onclick = () => { r = true; d.close(); };
@@ -25,8 +37,8 @@ function ask(text, yes) {
     d.showModal();
   });
 }
-async function copy(s, msg = '已複製') {
-  try { await navigator.clipboard.writeText(s); toast(msg); } catch { toast('無法複製，請長按文字選取'); }
+async function copy(s, msg = L('已複製')) {
+  try { await navigator.clipboard.writeText(s); toast(msg); } catch { toast(L('無法複製，請長按文字選取')); }
 }
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -36,151 +48,468 @@ const back = fallback => { if (history.length > 1 && inApp > 1) history.back(); 
 const dock = h => `<div class="dock">${h}</div>`;
 const persist = () => navigator.storage?.persist?.().catch(() => {});
 
-const installNote = () => isApp ? '' : `<p class="note"><strong>先加到主畫面，再放票進來。</strong>${isIOS
-  ? '在 Safari 點「分享」，選「加入主畫面」，之後都從主畫面的圖示打開。這裡和主畫面 App 的資料不相通。'
-  : '從瀏覽器選單選「安裝應用程式」或「加到主畫面」，資料比較不會被清掉。'}</p>`;
+const installNote = () => isApp ? '' : `<p class="note"><strong>${L('先加到主畫面，再放票進來。')}</strong>${isIOS
+  ? L('在 Safari 點「分享」，選「加入主畫面」，之後都從主畫面的圖示打開。這裡和主畫面 App 的資料不相通。')
+  : L('從瀏覽器選單選「安裝應用程式」或「加到主畫面」，資料比較不會被清掉。')}</p>`;
 
 function until(b, now = Date.now()) {
   const ms = startOf(b) - now, day = dayDiff(wall(now, b.tz).date, b.date);
-  if (!b.time) return day > 1 ? `${han(day)}天後` : day === 1 ? '明天' : day === 0 ? '今天' : '進行中';
-  if (ms <= 0) return '進行中';
+  if (!b.time) return day > 1 ? `${L`${day === 2 ? L('兩') : han(day)}天後`}` : day === 1 ? L('明天') : day === 0 ? L('今天') : L('進行中');
+  if (ms <= 0) return L('進行中');
   const m = Math.ceil(ms / 6e4), h = Math.floor(m / 60);
-  if (m < 60) return `${han(m)}分鐘後`;
-  if (h < 24) return `${h === 2 ? '兩' : han(h)}小時${m % 60 ? han(m % 60) + '分' : ''}後`;
-  return day <= 1 ? '明天' : `${day === 2 ? '兩' : han(day)}天後`;
+  if (m < 60) return `${L`${han(m)}分鐘後`}`;
+  if (h < 24) return `${L`${h === 2 ? L('兩') : han(h)}小時${h < 10 && m % 60 ? han(m % 60) + L('分') : ''}後`}`;
+  return day <= 1 ? L('明天') : `${L`${day === 2 ? L('兩') : han(day)}天後`}`;
 }
-const span = (d, t) => `${fmtDate(d)}${t ? '　' + t : ''}`;
-const usedWord = b => b.type === 'hotel' ? '已入住' : '用過了';
+const link = () => location.origin + location.pathname;
+const CUR = ['TWD', 'EUR', 'USD', 'GBP', 'JPY', 'KRW', 'THB', 'HKD', 'SGD', 'MYR', 'VND', 'CNY', 'CHF', 'CZK', 'HUF', 'PLN', 'DKK', 'SEK', 'NOK', 'TRY', 'AUD', 'NZD', 'CAD'];
+function money(b) {
+  const n = Number(b.price);
+  if (!Number.isFinite(n) || !/^[A-Z]{3}$/.test(b.cur)) return [b.price, b.cur].filter(Boolean).join(' ');
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: b.cur, minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
+}
+const usedWord = b => b.type === 'hotel' ? L('已入住') : L('用過了');
 function flags(b) {
-  const o = [];
-  if (b.cancelBy && !b.used) { const n = dayDiff(todayIn(''), b.cancelBy); if (n >= 0 && n <= 14) o.push(`${fmtDate(b.cancelBy).split('　')[0]}前可免費取消`); }
-  if (b.online) o.push('需要連網出示');
+  const o = [], off = cancelAt(b);
+  if (off && !b.used) { const w = wall(off - 1, b.tz), n = dayDiff(wall(Date.now(), b.tz).date, w.date); if (off > Date.now() && n <= 14) o.push(`${L`${fmtDate(b.cancelBy).split('　')[0]}${b.cancelTime ? ' ' + clock(b.cancelTime) : ''}前可免費取消`}`); }
+  if (b.online) o.push(L('需要連網出示'));
   return o;
 }
+const zoneNote = b => { const a = arrival(b), z = zoneName(b.tz); return !z ? L('還沒選時區，先照手機時間') : !a || a.zone === z ? `${L`${z}時間`}` : b.type === 'flight' ? `${L`起飛是${z}時間，抵達是${a.zone}時間`}` : `${L`出發是${z}時間，抵達是${a.zone}時間`}`; };
 
-/* ---------- 今天 ---------- */
-let shown = '';
+/* ---------- 動態：200–300ms、ease-out，不彈跳 ---------- */
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = [.22, .8, .3, 1];
+function move(el, to, duration = .28, delay = 0) {
+  if (!el || still.matches) return Promise.resolve();
+  return animate(el, to, { duration, delay, ease: EASE }).finished?.catch(() => {}) || Promise.resolve();
+}
+let from = null; // 點下去的那張 QR 在哪裡，出示時從那裡放大
+addEventListener('click', e => { const im = e.target.closest?.('[data-zoom]')?.querySelector('img'); from = im ? im.getBoundingClientRect() : null; }, true);
+
+/* ---------- 票根 ---------- */
+const stayingNow = (b, now) => !!b.endDate && startOf(b) <= now && wall(now, b.tz).date !== b.date;
+function ticketTop(b, now) {
+  const c = cities(b), stay = stayingNow(b, now), day = fmtDate(stay ? b.endDate : b.date).split('　'), hotel = b.type === 'hotel';
+  const big = c ? `<div class="route" style="font-size:min(11vw,${fitRoute(L(c[0]) + L(c[1]))}px,${(fitRoute(L(c[0]) + L(c[1])) / 3.8).toFixed(1)}vw)"><span>${esc(L(c[0]))}</span><i></i><span>${esc(L(c[1]))}</span></div>` : `<div class="date${day[0].length > 5 ? ' long' : ''}">${esc(day[0])}</div>`;
+  const cell = (k, v, cls = '') => `<div><dt>${k}</dt><dd class="${cls}">${esc(v)}</dd></div>`;
+  const time = stay ? b.endTime : b.time, arr = stay ? null : arrival(b);
+  return `<div class="kind"><span class="k">${icon(b.type)}${stay ? (hotel ? L('退房') : b.type === 'rental' ? L('還車') : L('最後一天')) : TYPES[b.type]}</span><span>${esc(c ? day.join('　') : day[1] || '')}</span></div>${big}
+  ${c ? '' : `<h2 class="name">${esc(b.title)}</h2>`}
+  <dl class="cells${arr || (hotel && !stay && b.endDate) ? ' four' : ''}">${cell(stay ? L('時間') : hotel ? L('入住') : b.type === 'rental' ? L('取車') : c ? L('出發') : L('時間'), clock(time) || L('全天'), time ? 'mono' : '')}${arr ? `<div><dt>${c ? L('抵達') : L('結束')}</dt><dd class="mono">${esc(clock(arr.time))}${plus(arr.plus)}</dd></div>` : hotel && !stay && b.endDate ? `<div><dt>${L('退房')}</dt><dd class="mono">${esc(clock(b.endTime) || '—')}${plus(dayDiff(b.date, b.endDate))}</dd></div>` : ''}${cell(stay ? L('目前') : L('還有'), stay ? (hotel ? L('住宿中') : L('使用中')) : until(b, now).replace(/後$|^in /g, ''))}</dl><p class="zones">${esc(zoneNote(b))}</p>${seatLine(b)}`;
+}
+const plus = n => n ? `<sup>${n > 0 ? '+' : '−'}${Math.abs(n)}${L('天')}</sup>` : '';
+const fitRoute = t => Math.min(46, Math.floor(232 / [...t].reduce((n, x) => n + (/[\u3000-\u9fff]/.test(x) ? 1 : .58), 0)));
+const FIELDS = { flight: [['service', L('航班')], ['terminal', L('航廈')], ['gate', L('登機門')], ['seat', L('座位')]], train: [['service', L('車次')], ['coach', L('車廂')], ['seat', L('座位')]], rental: [['addressEnd', L('還車地點')]], ticket: [['gate', L('入口')], ['seat', L('座位')]], event: [['gate', L('入口')], ['seat', L('座位')]] };
+function seatLine(b) {
+  const xs = (FIELDS[b.type] || []).filter(([k]) => k !== 'addressEnd' && b[k]);
+  return xs.length ? `<dl class="cells sub">${xs.map(([k, n]) => `<div><dt>${n}</dt><dd class="mono">${esc(b[k])}</dd></div>`).join('')}</dl>` : '';
+}
+const tone = b => `t-${b.type}`;
+
+/* ---------- 查詢：現在和行程兩頁最上面都有 ---------- */
+let asked = '';
+const seek = () => `<search class="seek"><input type="search" id="q" enterkeyhint="search" autocomplete="off" autocorrect="off" placeholder="${L('搜尋訂單號、飯店、城市')}" aria-label="${L('搜尋')}" value="${esc(asked)}"></search><div id="found" hidden></div>`;
+const plain = s => String(s || '').normalize('NFKC').toLowerCase();
+function haystack(b, names) {
+  const c = cityOf(b), other = c ? [L(c), c, CITY.get(c)?.country, L(CITY.get(c)?.country || '')] : [];
+  return plain([b.title, b.code, b.address, b.addressLocal, b.addressEnd, b.city, b.service, b.seat, b.note, b.phone, TYPES[b.type], b.date, fmtDate(b.date), ...other, ...b.people.map(p => names.get(p)), b.words].join('\n'));
+}
+function wireSeek() {
+  const q = $('#q'), out = $('#found'); if (!q) return;
+  let all = null, turn = 0;
+  const run = async () => {
+    asked = q.value; const words = plain(asked).split(/\s+/).filter(Boolean), my = ++turn;
+    view.classList.toggle('seeking', !!words.length); out.hidden = !words.length;
+    if (!words.length) { out.innerHTML = ''; return; }
+    if (!all) { const names = new Map((await getAll('people')).map(p => [p.id, p.name])), own = new Set((await fileOwners()).map(f => f.bid)); all = (await getAll('bookings')).map(b => ({ b, h: haystack(b, names), tight: plain([b.code, b.service, b.phone].join('\n')).replace(/[ -]/g, ''), own: own.has(b.id) })); }
+    if (my !== turn) return;
+    const now = Date.now(), hit = all.filter(x => words.every(w => x.h.includes(w) || x.tight.includes(w.replace(/-/g, '')))).sort((x, y) => isDone(x.b, now) - isDone(y.b, now) || (isDone(x.b, now) ? byStart(y.b, x.b) : byStart(x.b, y.b)));
+    out.innerHTML = hit.length ? `<ul class="hits">${hit.slice(0, 60).map(({ b, own }) => `<li class="${isDone(b, now) ? 'done' : ''}"><a href="#/b/${b.id}">${icon(b.type)}<span><b>${esc(b.title)}</b><small>${esc(fmtDate(b.date).replace('　', ' '))}${b.time ? ' ' + esc(clock(b.time)) : ''}</small>${b.code ? `<small class="mono">${esc(b.code)}</small>` : ''}</span></a>${own ? `<a class="open" href="#/show/${b.id}">${L('原票')}</a>` : ''}</li>`).join('')}</ul>` : `<p class="lead">${L`找不到「${esc(asked.trim())}」。試試訂單號的一部分，或飯店英文名。`}</p>`;
+  };
+  q.oninput = run; q.onsearch = run; q.onkeydown = e => { if (e.key === 'Enter') q.blur(); };
+  if (asked) run(); else view.classList.remove('seeking');
+}
+
+/* ---------- 現在 ---------- */
+let shown = '', torn = '';
+async function todo(list, trips) {
+  return reminders({ list, trips, people: await getAll('people'), last: +pref('backup') || 0, snooze: +pref('backup-snooze') || 0, skip: ignored() });
+}
+function bar(xs) {
+  if (!xs.length) return '';
+  const act = x => `<div class="todo"><p><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></p><div>${x.id ? `<a href="#/b/${x.id}">${L('看票')}</a>` : `<a href="${x.href}">${L('去處理')}</a>`}<button data-done="${esc(x.key)}" data-act="${x.act || ''}" data-id="${x.id || ''}">${x.act === 'checkin' ? L('報到好了') : L('先不提醒')}</button></div></div>`;
+  return `<details class="bar" ${barOpen ? 'open' : ''}><summary><b class="shut">${esc(xs[0].title)}</b><b class="wide">${L('要處理的事')}</b><small>${xs.length > 1 ? `${L`還有 ${xs.length - 1} 件`}` : L('打開')}</small></summary>${xs.map(act).join('')}</details>`;
+}
+let barOpen = false;
 async function pageToday(soft) {
-  const list = await getAll('bookings'), now = Date.now(), b = pickNext(list, now);
-  let h, foot = '';
+  if (soft && (asked || document.activeElement?.id === 'q')) return;
+  const list = await getAll('bookings'), defs = await getAll('trips'), now = Date.now(), b = pickNext(list, now), trips = groupTrips(list, defs, now);
+  let h = list.length ? seek() : '';
+  h += bar(await todo(list, trips));
   if (!b) {
-    h = `<div class="empty"><h1>${list.length ? '這趟的票都用完了。' : '第一張票，從一張截圖開始。'}</h1><p>${list.length ? '用過的票還收在「全部」裡。' : '飯店、機票、包車的截圖或 PDF 都可以，放進來之後沒有網路也打得開。'}</p></div>${installNote()}`;
-    foot = `<a class="btn main" href="#/new">${list.length ? '加入下一張票' : '加入第一張票'}</a>`;
+    h += `<div class="stack"><div class="stub blank"><div class="stub-main"><div class="date">${list.length ? L('都用完了') : L('第一張票')}</div><p>${list.length ? L('這趟的票都收在「行程」裡，想翻的時候再翻。') : L('從一張截圖開始。飯店、機票、包車的憑證放進來，沒有網路也打得開。')}</p></div><div class="stub-code"><a class="btn main" href="#/add">${list.length ? L('加入下一張票') : L('加入第一張票')}</a></div></div></div>${installNote()}`;
   } else {
-    const first = slides(await filesOf(b.id))[0], after = pickAfter(list, b, now), staying = b.endDate && startOf(b) <= now && wall(now, b.tz).date !== b.date;
-    const to = first ? `#/show/${b.id}` : `#/b/${b.id}`;
-    const where = (b.address || b.addressLocal).split('\n')[0];
-    h = `<div class="top"><span>${esc(fmtDate(staying ? wall(now, b.tz).date : b.date))}</span><span>${esc(zoneName(b.tz))}</span></div>
-    <a class="stub" href="${to}">
-      <div class="stub-main"><div class="stub-time"><time class="${b.time || staying ? 'mono' : 'word'}">${esc(staying ? (b.endTime || '住宿中') : b.time || '全天')}</time><span>${esc(staying ? `${fmtDate(b.endDate).split('　')[0]}${b.type === 'hotel' ? '退房' : '結束'}` : until(b, now))}</span></div>
-      <h1>${esc(b.title)}</h1>${where ? `<p>${esc(where)}</p>` : ''}</div>
-      <div class="tear"></div>
-      <div class="stub-code">${first ? `<img class="${first.qr ? 'qr' : 'doc'}" src="${first.src}" alt="${first.qr ? 'QR code' : '憑證'}">` : ''}${b.code ? `<span class="mono">${esc(b.code)}</span>` : ''}${b.online ? '<span>需要連網出示</span>' : ''}${first ? '' : '<span>還沒有附上憑證</span>'}</div>
-    </a>
-    ${after ? `<a class="after" href="#/b/${after.id}"><span class="mono">${esc(dayDiff(b.date, after.date) > 0 && dayDiff(todayIn(after.tz), after.date) > 0 ? '' : after.time)}</span><span>接著　${esc(after.title)}${dayDiff(todayIn(after.tz), after.date) > 0 ? `　${until(after, now)}` : ''}</span></a>` : ''}${installNote()}`;
-    foot = `<a class="btn main" href="${to}">${first ? '出示票券' : '查看訂單'}</a>`;
+    const fs = await filesOf(b.id), ss = slides(fs), first = ss.find(s => s.main) || ss[0];
+    const day = wall(now, b.tz).date, later = list.filter(x => x.id !== b.id && !x.used && !isDone(x, now) && startOf(x) > now && wall(startOf(x), x.tz).date === (startOf(b) > now ? b.date : wall(now, x.tz).date)).sort(byStart);
+    const where = (b.address || b.addressLocal).split('\n')[0], same = !(startOf(b) > now) || b.date === day;
+    h += `<div class="stack"><article class="stub ${tone(b)}">
+      <a class="stub-main" href="#/b/${b.id}" aria-label="${L`${esc(b.title)}，看內容`}">${ticketTop(b, now)}${where ? `<p class="where">${esc(where)}</p>` : ''}</a>
+      <a class="stub-code" href="${first ? `#/show/${b.id}` : `#/edit/${b.id}`}" data-zoom>${first ? `<img src="${first.thumb || first.src}" alt=""><span><b>${first.made ? L('出示 Wallet 票券') : L('出示原本的票')}</b><small>${b.online ? L('這張票要連網更新，請改開原本的 App') : L('點一下，放大到全螢幕')}</small></span>` : `<span><b>${L('還沒有附上憑證')}</b><small>${L('點一下加入 PDF 或截圖')}</small></span>`}</a>
+    </article></div>
+    ${later.length ? `<section class="next"><h2>${same ? L('今天接下來') : L('同一天接下來')}</h2><ul>${later.map(x => `<li><a href="#/b/${x.id}"><span class="mono">${esc(clock(x.time) || L('全天'))}</span><b>${esc(x.title)}</b></a></li>`).join('')}</ul></section>` : ''}${installNote()}`;
   }
-  h += dock(foot);
   if (soft && h === shown) return;
-  shown = h; view.innerHTML = h;
+  shown = h; view.innerHTML = h; wireSeek();
+  const d = $('.bar'); if (d) d.ontoggle = () => { barOpen = d.open; };
+  $$('[data-done]').forEach(x => x.onclick = async () => {
+    try {
+      if (x.dataset.act === 'checkin') { const t = await getOne(x.dataset.id); await write(bs => bs.put({ ...t, checked: Date.now() })); }
+      else if (x.dataset.done === 'backup') setPref('backup-snooze', String(Date.now()));
+      else ignore(x.dataset.done);
+      pageToday();
+    } catch (e) { toast(dbError(e)); }
+  });
+  if (!soft) enter();
+}
+function enter() {
+  const stub = $('.stub', view), stack = $('.stack', view);
+  if (!stub || still.matches) { torn = ''; return; }
+  if (torn) { // 用過的票沿著撕線分開，下一張接上來
+    const old = document.createElement('div'); old.className = 'torn'; old.inert = true; old.innerHTML = torn; torn = '';
+    stack.append(old);
+    move($('.stub-code', old), { y: [0, 70], rotate: [0, 3], opacity: [1, 0] }, .3, .1);
+    move($('.stub-main', old), { y: [0, -36], opacity: [1, 0] }, .3, .1);
+    setTimeout(() => old.remove(), 460);
+    move(stub, { y: [26, 0], opacity: [0, 1] }, .3, .22);
+  } else move(stub, { y: [22, 0], opacity: [0, 1] }, .3);
 }
 
-/* ---------- 全部 ---------- */
-let filter = '';
+/* ---------- 行程 ---------- */
+const kindOf = new Map(), openTrips = new Map(), moreOpen = new Set();
+const range = t => t.start > '9999' ? L('日期還沒定') : t.start === t.end ? fmtDate(t.start) : `${L`${fmtDate(t.start).split('　')[0]}至${fmtDate(t.end).split('　')[0]}`}`;
+const tripMeta = t => [t.countries.map(c => L(c)).join(L('、')) !== t.name ? t.countries.map(c => L(c)).join(L('、')) : '', range(t), t.start < '9999' && t.end > t.start ? `${L`${dayDiff(t.start, t.end) === 1 ? L('兩') : han(dayDiff(t.start, t.end) + 1)}天`}` : ''].filter(Boolean).join(GAP);
+function ignored() { try { return new Set(JSON.parse(pref('ignored') || '[]')); } catch { return new Set(); } }
+function ignore(k) { setPref('ignored', JSON.stringify([...ignored(), k].slice(-200))); }
+const clashes = xs => { const skip = ignored(); return conflicts(xs).filter(c => !skip.has(c.key)); };
 function row(b) {
-  const sub = [TYPES[b.type], b.endDate && b.endDate !== b.date ? `到${fmtDate(b.endDate).split('　')[0]}` : ''].filter(Boolean).join('　');
-  return `<li><a class="item" href="#/b/${b.id}"><span class="mono">${esc(b.time || '—')}</span><span><b>${esc(b.title)}</b>${[sub, ...flags(b)].map(x => `<small>${esc(x)}</small>`).join('')}</span></a></li>`;
+  const a = arrival(b), z = zoneName(b.tz), far = a ? (a.plus === 1 ? L('隔天 ') : a.plus === -1 ? L('前一天 ') : a.plus ? `${L`${a.plus} 天後`} ` : '') : '';
+  const sub = a && ['flight', 'train'].includes(b.type) ? `${L`${far}${clock(a.time)} 抵達${a.zone && a.zone !== z ? `${L`，${a.zone}時間`}` : ''}`}`
+    : b.endDate && b.endDate !== b.date ? `${L`到${fmtDate(b.endDate).split('　')[0]}`}` : a ? `${L`到${far}${clock(a.time)}`}` : (b.address || '').split('\n')[0];
+  const line = [b.used ? usedWord(b) : '', sub || flags(b)[0]].filter(Boolean).join(GAP);
+  return `<li><a class="card ${tone(b)}${isDone(b) ? ' done' : ''}" href="#/b/${b.id}">${icon(b.type)}<span class="mono">${esc(clock(b.time)) || L('全天')}</span><span><b>${esc(b.title)}</b>${line ? `<small>${esc(line)}</small>` : ''}</span></a></li>`;
 }
+function tripBody(t, files) {
+  const kinds = Object.entries(TYPES).filter(([k]) => t.items.some(b => b.type === k)), k = kinds.some(([x]) => x === kindOf.get(t.id)) ? kindOf.get(t.id) : '';
+  const warn = t.over ? [] : clashes(t.items), miss = t.over ? 0 : gaps(t.items, files).length;
+  let land = '';
+  const days = t.days.map(d => ({ ...d, items: d.items.filter(b => !k || b.type === k) })).filter(d => d.items.length).map(d => {
+    const cross = t.countries.length > 1 && d.country && d.country !== land; if (d.country) land = d.country;
+    const zs = [...new Set(d.items.map(b => zoneName(b.tz)).filter(Boolean))];
+    return `<section>${cross ? `<p class="land">${esc(L(d.country))}</p>` : ''}<h3 class="day"><span>${L`第${han(d.n)}天${d.city ? `　${esc(L(d.city))}` : ''}`}</span><small>${esc(fmtDate(d.date).replace('　', ' '))}</small></h3><ul class="pile">${d.items.map(row).join('')}</ul>${zs.length ? `<p class="zone">${esc(L`${zs.length > 1 ? L('都是當地時間') : `${L`${zs[0]}時間`}`}`)}</p>` : ''}</section>`;
+  }).join('');
+  return `${warn.map(c => `<div class="warn"><p>${esc(c.text)}</p><button data-ok="${esc(c.key)}">${L('我知道，不用再提醒')}</button></div>`).join('')}
+  <details class="fold" data-more="${t.id}" ${moreOpen.has(t.id) ? 'open' : ''}><summary>${L('更多')}${miss ? `<small>${L`${miss} 項還沒備齊`}</small>` : ''}</summary>
+  <ul class="links">${t.over ? '' : `<li><a href="#/check/${t.id}">${L('行前檢查')}${miss ? `<small>${L`${miss} 項`}</small>` : ''}</a></li>`}<li><a href="#/plan/${t.id}">${L('一頁行程，傳給家人')}</a></li>${t.over ? '' : `<li><button data-cal="${t.id}">${L('整趟加到行事曆')}</button></li>`}<li><a href="#/trip/${t.id}">${L('編輯行程')}</a></li></ul>
+  ${kinds.length > 1 ? `<div class="kinds"><button data-t="${t.id}" data-f="" aria-pressed="${!k}">${L('全部')}</button>${kinds.map(([x, v]) => `<button data-t="${t.id}" data-f="${x}" aria-pressed="${k === x}">${v}</button>`).join('')}</div>` : ''}</details>
+  ${days || L('<p class="lead">這趟還沒有票。日期落在這段期間的票，會自動排進來。</p>')}`;
+}
+async function load() { return groupTrips(await getAll('bookings'), await getAll('trips')); }
 async function pageAll() {
-  const all = (await getAll('bookings')).sort(byStart), now = Date.now();
-  if (filter && !all.some(b => b.type === filter)) filter = '';
-  const list = all.filter(b => !filter || b.type === filter);
-  const groups = xs => { const m = new Map(); xs.forEach(b => m.set(b.date, [...(m.get(b.date) || []), b])); return [...m].map(([k, v]) => `<section><h2>${esc(fmtDate(k))}</h2><ul>${v.map(row).join('')}</ul></section>`).join(''); };
-  const open = list.filter(b => !isDone(b, now)), past = list.filter(b => isDone(b, now)).reverse();
-  const kinds = Object.entries(TYPES).filter(([k]) => all.some(b => b.type === k));
-  view.innerHTML = `<h1>全部的票</h1>${all.length
-    ? `${kinds.length > 1 ? `<div class="kinds"><button data-f="" aria-pressed="${!filter}">全部</button>${kinds.map(([k, v]) => `<button data-f="${k}" aria-pressed="${filter === k}">${v}</button>`).join('')}</div>` : ''}${groups(open)}${past.length ? `<details ${open.length ? '' : 'open'}><summary>用過的 ${past.length} 張</summary>${groups(past)}</details>` : ''}`
-    : `<p class="lead">還空著。訂好的第一晚，可以先放進來。</p>`}
-  <ul class="links"><li><a href="#/import">批次匯入</a></li><li><a href="#/settings">備份與設定</a></li></ul>`;
-  $$('.kinds button').forEach(b => b.onclick = () => { filter = b.dataset.f; pageAll(); });
+  const trips = await load(), files = await fileOwners(), now = trips.filter(t => !t.over), past = trips.filter(t => t.over).reverse();
+  const one = (t, open) => `<details class="trip" data-id="${t.id}" ${openTrips.get(t.id) ?? open ? 'open' : ''}><summary><h2>${esc(t.name)}</h2><small>${esc(tripMeta(t))}</small></summary>${tripBody(t, files)}</details>`;
+  view.innerHTML = `<h1 class="sr">${L('行程')}</h1>${trips.length ? seek() : ''}<div class="trips">${now.map((t, i) => one(t, i === 0)).join('')}
+  ${trips.length ? '' : L('<p class="lead">票夾還空著。訂好的第一晚，可以先放進來。</p>')}
+  ${past.length ? `<details class="past" ${openTrips.get('past') ? 'open' : ''} data-id="past"><summary><h2>${L('收起來的旅程')}</h2><small>${L`${past.length} 趟`}</small></summary>${past.map(t => one(t, false)).join('')}</details>` : ''}
+  <ul class="links"><li><a href="#/trip/new">${L('先排一趟新的行程')}</a></li></ul></div>`;
+  wireSeek();
+  $$('details[data-id]', view).forEach(d => d.addEventListener('toggle', () => openTrips.set(d.dataset.id, d.open)));
+  $$('details[data-more]', view).forEach(d => d.addEventListener('toggle', e => { e.stopPropagation(); d.open ? moreOpen.add(d.dataset.more) : moreOpen.delete(d.dataset.more); }));
+  const again = async () => { const y = scrollY; await pageAll(); scrollTo(0, y); };
+  $$('[data-f]').forEach(b => b.onclick = () => { kindOf.set(b.dataset.t, b.dataset.f); again(); });
+  $$('[data-ok]').forEach(b => b.onclick = () => { ignore(b.dataset.ok); again(); });
+  const people = byMe(await getAll('people'));
+  $$('[data-cal]').forEach(b => b.onclick = () => {
+    const t = trips.find(t => t.id === b.dataset.cal), who = new Set(t.items.flatMap(b => b.people)), c = calendar(t.items, { link: link(), passports: people.filter(p => p.me || who.has(p.id)), start: t.start, end: t.end });
+    if (!c.n) return toast(L('這趟還沒有可以提醒的票'));
+    hand(ics(c, t.name)); toast(L('匯入後打開一筆，看提醒有沒有跟著進去'));
+  });
+}
+const safe = s => s.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'TripDeck';
+const ics = (c, name) => new File([c.text], safe(name) + '.ics', { type: 'text/calendar' });
+// 交給系統分享或下載；要緊接在點擊之後呼叫
+async function hand(file) {
+  if ((isIOS || /Android/.test(navigator.userAgent)) && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (x) { if (x.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'), u = URL.createObjectURL(file); a.href = u; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 6e4);
+}
+const noTrip = () => { view.innerHTML = `<h1>${L('找不到這趟行程')}</h1>${dock(L('<a class="btn" href="#/all">看全部行程</a>'))}`; };
+async function pageTrip(id) {
+  const isNew = id === 'new', trips = await load(), t = isNew ? null : trips.find(t => t.id === id);
+  if (!isNew && !t) return noTrip();
+  const def = t?.def ? t : null; dirty = false;
+  view.innerHTML = `<h1>${isNew ? L('先排一趟行程') : L('編輯行程')}</h1><p class="lead">${L('日期落在這段期間的票，會自動排進來。跨幾個國家都放在同一趟。')}</p>
+  <form novalidate id="form" class="slip"><div class="slip-main whole"><label>${L('名稱')}<input name="name" value="${esc(isNew ? '' : t.name)}" placeholder="${L('春節，曼谷和華欣')}" autocomplete="off"></label><p class="err" id="e-name" role="alert"></p>
+  <div class="two even"><label>${L('出發')}<input type="date" name="start" value="${esc(t && t.start < '9999' ? t.start : '')}"></label><label>${L('回家')}<input type="date" name="end" value="${esc(t && t.start < '9999' ? t.end : '')}"></label></div><p class="err" id="e-when" role="alert"></p>
+  <label>${L('會去的城市')}<textarea name="cities" placeholder="${L('巴塞隆納、慕尼黑、布拉格')}">${esc((t?.cities || []).map(c => L(c)).join(L('、')))}</textarea></label></div></form>
+  ${def ? `<ul class="links"><li><button id="del">${L('刪除這趟行程，票會留著')}</button></li></ul>` : ''}
+  ${dock(L('<div class="row"><button class="btn" id="back">取消</button><button class="btn main" id="save" form="form">儲存</button></div>'))}`;
+  const f = $('#form'); f.oninput = () => { dirty = true; };
+  $('#back').onclick = async () => { if (dirty && !await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; back('#/all'); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const n = { id: def ? def.id : uid(), name: f.elements.name.value.trim(), start: f.start.value, end: f.end.value, cities: f.cities.value.trim() };
+    $('#e-name').textContent = n.name ? '' : L('取個名字');
+    $('#e-when').textContent = !n.start || !n.end ? L('兩個日期都要選，票才排得進來') : n.end < n.start ? L('回家要晚於出發') : '';
+    if ($('#e-name').textContent || $('#e-when').textContent) return;
+    try {
+      const mine = t ? t.items : [], all = await getAll('bookings');
+      await write((bs, fs, ts) => { ts.put(n); all.filter(b => mine.some(x => x.id === b.id)).forEach(b => bs.put({ ...b, trip: n.id })); });
+      dirty = false; openTrips.set(n.id, true); toast(L('排好了')); if (location.hash.startsWith('#/trip')) location.replace('#/all');
+    } catch (x) { toast(dbError(x)); }
+  };
+  if ($('#del')) $('#del').onclick = async () => {
+    if (!await ask(`${L`刪除「${t.name}」這趟行程？裡面的票會留著，改依日期自動分組。`}`, L('刪除行程'))) return;
+    const all = await getAll('bookings');
+    await write((bs, fs, ts) => { ts.delete(def.id); all.filter(b => b.trip === def.id).forEach(b => bs.put({ ...b, trip: '' })); });
+    dirty = false; toast(L('已刪除行程')); location.replace('#/all');
+  };
+}
+async function pageCheck(id) {
+  const t = (await load()).find(t => t.id === id); if (!t) return noTrip();
+  const g = gaps(t.items, await getAll('files')), m = new Map(); g.forEach(([b, s]) => m.set(b, [...(m.get(b) || []), s]));
+  view.innerHTML = `<h1>${L('行前檢查')}</h1><p class="lead">${L`${esc(t.name)}。放進來的憑證和 QR code 都已經存在手機裡，沒有網路也打得開。`}</p>
+  ${m.size ? `<ul class="links">${[...m].map(([b, s]) => `<li><a class="gap" href="#/edit/${b.id}"><b>${esc(b.title)}</b><small>${esc(s.join(GAP))}</small></a></li>`).join('')}</ul>` : L('<p class="lead"><b>都齊了，可以出發。</b></p>')}
+  <p class="lead">${L('地圖不會跟著存。有網路時先在 Google 地圖下載離線區域，或把地圖截圖加進那張票。')}</p>${dock(L('<button class="btn" id="back">返回</button>'))}`;
+  $('#back').onclick = () => back('#/all');
+}
+// 一頁行程：不放訂單號、電話和 QR code，傳出去比較安心
+async function pagePlan(id) {
+  const t = (await load()).find(t => t.id === id); if (!t) return noTrip();
+  view.innerHTML = `<h1 class="sr">${L('一頁行程')}</h1><canvas id="plan" role="img" aria-label="${L`${esc(t.name)}行程表`}"></canvas><p class="lead">${L('沒有放訂單號、電話和 QR code，可以直接傳給家人。')}</p>${dock(L('<div class="row"><button class="btn" id="back">返回</button><button class="btn main" id="send" disabled>傳出去</button></div>'))}`;
+  $('#back').onclick = () => back('#/all');
+  await Promise.all(['400 16px TC', '600 16px TC', '400 16px TC2', '600 16px TC2', '16px Mono'].map(f => document.fonts.load(f, '旅0').catch(() => {})));
+  const c = $('#plan'); if (!c) return; drawPlan(c, t);
+  c.toBlob(b => { if (!b || !c.isConnected) return; const f = new File([b], `${t.name.replace(/[\\/:*?"<>|]/g, ' ')}.png`, { type: 'image/png' }); $('#send').disabled = false; $('#send').onclick = () => hand(f); });
+}
+function drawPlan(c, t) {
+  const W = 1080, P = 84, serif = '"TC","TC2",serif', rows = []; let y = 0, land = '';
+  const g = c.getContext('2d'); c.width = W;
+  const cut = (s, w) => { if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
+  const wrap = (s, w) => { const o = ['']; for (const ch of s) { if (g.measureText(o.at(-1) + ch).width > w) o.push(''); o[o.length - 1] += ch; } return o; };
+  const put = (h, draw) => { rows.push([y, draw]); y += h; };
+  put(110, () => {});
+  g.font = `600 76px ${serif}`; for (const l of wrap(t.name, W - P * 2).slice(0, 2)) put(96, y => { g.font = `600 76px ${serif}`; g.fillStyle = '#2b2926'; g.fillText(l, P, y + 72); });
+  g.font = `400 34px ${serif}`; for (const l of wrap(tripMeta(t), W - P * 2)) put(50, y => { g.font = `400 34px ${serif}`; g.fillStyle = '#5f5950'; g.fillText(l, P, y + 36); });
+  put(44, () => {});
+  for (const d of t.days) {
+    const cross = t.countries.length > 1 && d.country && d.country !== land; if (d.country) land = d.country;
+    put(96, y => { g.fillStyle = '#2b2926'; g.font = `600 40px ${serif}`; g.fillText(`${L`第${han(d.n)}天${d.city ? `　${cross ? `${L(d.country)}　` : ''}${L(d.city)}` : ''}`}`, P, y + 58); g.font = `400 30px ${serif}`; g.fillStyle = '#5f5950'; g.textAlign = 'right'; g.fillText(fmtDate(d.date).replace('　', ' '), W - P, y + 58); g.textAlign = 'left'; g.fillStyle = '#857d71'; g.fillRect(P, y + 80, W - P * 2, 2); });
+    for (const b of d.items) {
+      const a = arrival(b), sub = b.type === 'flight' && a ? `${L`${a.plus ? `${L`+${a.plus}天`} ` : ''}${clock(a.time)} 抵達，${a.zone || L('當地')}時間`}` : b.type === 'hotel' && b.endDate ? `${L`住到${fmtDate(b.endDate).split('　')[0]}`}` : (b.address || '').split('\n')[0];
+      put(sub ? 104 : 70, y => { g.fillStyle = '#2b2926'; g.font = `400 34px Mono,${serif}`; g.fillText(clock(b.time) || L('全天'), P, y + 48); g.font = `600 34px ${serif}`; g.fillText(cut(b.title, W - P * 2 - 180), P + 180, y + 48); if (sub) { g.font = `400 28px ${serif}`; g.fillStyle = '#5f5950'; g.fillText(cut(sub, W - P * 2 - 180), P + 180, y + 88); } });
+    }
+    put(30, () => {});
+  }
+  put(60, () => {});
+  c.height = Math.min(y, 14000); g.fillStyle = '#faf8f4'; g.fillRect(0, 0, W, c.height); g.fillStyle = '#34302b'; g.fillRect(0, 0, W, 28);
+  g.textBaseline = 'alphabetic'; rows.forEach(([y, f]) => f(y));
 }
 
 /* ---------- 一張票的內容 ---------- */
 async function pageBooking(id) {
   const b = await getOne(id);
   if (!b) return missing();
-  const ss = slides(await filesOf(id)), mapQ = b.addressLocal || b.address;
+  const files = await filesOf(id), ss = slides(files), mapQ = b.addressLocal || b.address, clash = isDone(b) ? [] : clashes(await getAll('bookings')).filter(c => c.ids.includes(id));
+  const people = byMe(await getAll('people')), who = people.filter(p => b.people.includes(p.id));
   const f = (k, v, act = '') => v ? `<div><dt>${k}</dt><dd>${v}</dd>${act}</div>` : '';
   const m = v => `<span class="mono">${esc(v)}</span>`;
-  const when = (d, t) => `${esc(fmtDate(d))}${t ? `　${m(t)}` : ''}`;
-  const cp = v => v ? `<button data-copy="${esc(v)}">複製</button>` : '';
+  const when = (d, t) => `${esc(fmtDate(d))}${t ? `　${m(clock(t))}` : ''}`;
+  const cp = v => v ? `<button data-copy="${esc(v)}">${L('複製')}</button>` : '';
   const phone = b.tz && b.time ? wall(startOf(b), '') : null, other = phone && (phone.time !== b.time || phone.date !== b.date);
-  const hotel = b.type === 'hotel';
-  view.innerHTML = `<p class="top"><span>${TYPES[b.type]}</span><span>${b.used ? usedWord(b) : ''}</span></p><h1>${esc(b.title)}</h1>
+  const hotel = b.type === 'hotel', first = ss.find(s => s.main) || ss[0], a = arrival(b);
+  const local = b.addressLocal.trim(), addr = b.address.trim();
+  sheet.innerHTML = `<div class="grip"><i></i></div><div class="sheet-body"><div class="stub ${tone(b)}"><div class="stub-main">${ticketTop(b, Date.now())}</div></div><h1 class="sr">${esc(b.title)}</h1>${b.used ? `<p class="lead">${usedWord(b)}</p>` : ''}
+  ${clash.map(c => `<div class="warn"><p>${esc(c.text)}</p></div>`).join('')}
   ${flags(b).map(x => `<p class="lead">${esc(x)}</p>`).join('')}
-  ${ss.length ? `<div class="thumbs">${ss.map((s, i) => `<button class="pic" data-i="${i}" aria-label="出示 ${esc(s.name)}"><img src="${s.src}" alt=""></button>`).join('')}</div>` : '<p class="lead">還沒有附上憑證。出發前把截圖或 PDF 加進來。</p>'}
-  <dl class="facts">
-  ${f(hotel ? '入住' : '時間', when(b.date, b.time))}
-  ${f('時區', b.tz ? `${esc(zoneName(b.tz))}${other ? `<br><small>手機時間${dayDiff(b.date, phone.date) ? '　' + esc(fmtDate(phone.date).split('　')[0]) : ''}　${m(phone.time)}</small>` : ''}` : '')}
-  ${f(hotel ? '退房' : b.type === 'flight' ? '抵達' : '結束', b.endDate ? when(b.endDate, b.endTime) : b.endTime ? m(b.endTime) : '')}
-  ${f('抵達時區', b.endTz && b.endTz !== b.tz ? esc(zoneName(b.endTz)) : '')}
-  ${f('訂單號', b.code && m(b.code), cp(b.code))}
-  ${f('地址', esc(b.address), cp(b.address))}
-  ${f('當地地址', esc(b.addressLocal), cp(b.addressLocal))}
-  ${f('電話', b.phone && m(b.phone), b.phone ? `<a href="tel:${esc(b.phone.replace(/[^\d+*#,]/g, ''))}">撥打</a>` : '')}
-  ${f('免費取消', b.cancelBy ? `${esc(fmtDate(b.cancelBy))}前` : '')}
-  ${f('備註', esc(b.note))}</dl>
-  <ul class="links">${mapQ ? `<li><a href="#/driver/${id}">給司機看地址</a></li><li><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(mapQ)}">在地圖打開（需要網路）</a></li>` : ''}
-  <li><button id="used">${b.used ? '改回還沒用' : `標記為${usedWord(b)}`}</button></li><li><button id="del">刪除這張票</button></li></ul>
-  ${dock(`<div class="row"><button class="btn" id="back">返回</button><a class="btn" href="#/edit/${id}">編輯</a></div>${ss.length ? `<a class="btn main" href="#/show/${id}">出示票券</a>` : `<a class="btn main" href="#/edit/${id}">加入憑證</a>`}`)}`;
-  $('#back').onclick = () => back('#/today');
-  $$('[data-copy]').forEach(x => x.onclick = () => copy(x.dataset.copy));
-  $$('.pic').forEach(x => x.onclick = () => go(`/show/${id}/${x.dataset.i}`));
-  $('#used').onclick = async () => { try { await markUsed(id, !b.used); pageBooking(id); } catch (e) { toast(dbError(e)); } };
+  ${ss.length || b.code ? `<div class="proof">${first ? `<button class="pic" data-zoom data-i="${ss.indexOf(first)}" aria-label="${L`出示 ${esc(first.name)}`}"><img src="${first.thumb || first.src}" alt=""></button>` : ''}<div>${b.code ? `<small>${L('訂單號')}</small><button class="mono" data-copy="${esc(b.code)}">${esc(b.code)}</button>` : `<small>${esc(first.name)}</small>`}</div></div>` : ''}
+  ${ss.length ? '' : L('<p class="lead">還沒有附上憑證。出發前把截圖或 PDF 加進來。</p>')}
+  ${mapQ ? `<div class="addr"><small>${L('地址')}</small><p class="${local ? 'loc' : ''}">${esc(local || addr)}</p>${local && addr ? `<p>${esc(addr)}</p>` : ''}<div class="row"><a class="btn" href="#/driver/${id}">${L('給司機看')}</a><button class="btn" id="nav">${L('導航')}</button></div><div class="row maps" id="maps" hidden><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&amp;destination=${encodeURIComponent(mapQ)}">${L('Google 地圖')}</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${encodeURIComponent(mapQ)}">${L('Apple 地圖')}</a></div></div>` : ''}
+  <div class="folds">
+  ${files.length ? `<details class="fold"><summary>${L('附件')}<small>${L`${files.length} 個`}</small></summary><div class="thumbs">${ss.map((s, i) => s.thumb && !s.code ? `<button class="pic" data-i="${i}" aria-label="${L`出示 ${esc(s.name)}`}"><img src="${s.thumb}" alt=""></button>` : '').join('')}</div><ul class="links">${files.map((f, i) => `<li><button data-file="${i}">${f.type === PASS ? L('用錢包打開官方票面') : `${L`打開原始檔　${esc(f.name)}`}`}</button></li>`).join('')}</ul></details>` : ''}
+  <details class="fold"><summary>${L('旅伴')}<small>${who.length ? esc(who.map(p => p.name).join(L('、'))) : L('還沒選')}</small></summary>${people.length ? `<div class="ppl">${people.map(p => `<label class="check"><input type="checkbox" data-p="${p.id}" ${b.people.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</div>` : `<ul class="links"><li><a href="#/person/new">${L('加一位旅伴')}</a></li></ul>`}</details>
+  <details class="fold"><summary>${L('行事曆和分享')}</summary><ul class="links"><li><button id="cal">${L('加到行事曆，含提醒')}</button></li><li><button id="sum">${L('傳文字摘要')}</button></li>${files.length ? `<li><button id="raw">${L('傳原票，對方可以拿去用')}</button></li>` : ''}</ul></details>
+  <details class="fold" id="info"><summary>${L('更多資訊')}</summary><dl class="facts">
+  ${(FIELDS[b.type] || []).map(([k, n]) => f(n, k === 'addressEnd' ? esc(b[k]) : b[k] && m(b[k]))).join('')}
+  ${f(hotel ? L('入住') : b.type === 'rental' ? L('取車') : L('時間'), when(b.date, b.time))}
+  ${f(hotel ? L('退房') : b.type === 'rental' ? L('還車') : ['flight', 'train'].includes(b.type) ? L('抵達') : L('結束'), b.endDate ? when(b.endDate, b.endTime) : a ? `${m(clock(a.time))}${plus(a.plus)}` : b.endTime ? m(clock(b.endTime)) : '')}
+  ${f(L('時區'), b.tz ? `${esc(zoneName(b.tz))}${b.endTz && b.endTz !== b.tz ? `${esc(L`，抵達 ${zoneName(b.endTz)}`)}` : ''}${other ? `<br><small>${L`手機時間${dayDiff(b.date, phone.date) ? '　' + esc(fmtDate(phone.date).split('　')[0]) : ''}　${m(clock(phone.time))}`}</small>` : ''}` : '')}
+  ${f(L('城市'), esc(L(cityOf(b))))}
+  ${f(L('電話'), b.phone && m(b.phone), b.phone ? `<a href="tel:${esc(b.phone.replace(/[^\d+*#,]/g, ''))}">${L('撥打')}</a>` : '')}
+  ${f(L('免費取消'), b.cancelBy ? `${L`${esc(fmtDate(b.cancelBy))}${b.cancelTime ? `　${m(clock(b.cancelTime))}` : ''}前`}` : '')}
+  ${f(L('線上報到'), b.type === 'flight' && b.checkin ? (b.checked ? L('報到好了') : `${L`起飛前 ${b.checkin} 小時開放`}`) : '')}
+  ${f(L('金額'), b.price && m(money(b)))}
+  ${f(L('備註'), esc(b.note))}</dl>
+  <ul class="links"><li><a href="#/edit/${id}">${L('編輯')}</a></li>${b.type === 'flight' && b.service ? `<li><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(b.service + ' flight status')}">${L`查 ${esc(b.service)} 登機門和延誤（需要網路）`}</a></li>` : ''}<li><button id="used">${b.used ? L('改回還沒用') : `${L`標記為${usedWord(b)}`}`}</button></li><li><button id="del">${L('刪除這張票')}</button></li></ul></details></div></div>
+  ${dock(`<div class="row"><button class="btn" id="back">${L('收起')}</button>${ss.length ? `<a class="btn main" href="#/show/${id}">${ss.every(s => s.made) ? L('出示票券') : L('出示原本的票')}</a>` : `<a class="btn main" href="#/edit/${id}">${L('加入憑證')}</a>`}</div>`)}`;
+  $('#back', sheet).onclick = closeSheet;
+  dragToClose();
+  $$('[data-copy]', sheet).forEach(x => x.onclick = () => copy(x.dataset.copy));
+  $$('.pic', sheet).forEach(x => x.onclick = () => go(`/show/${id}/${x.dataset.i}`));
+  $$('[data-file]', sheet).forEach(x => x.onclick = () => { const f = files[+x.dataset.file]; f.type === PASS ? openPass(f) : hand(original(f)); });
+  if ($('#nav')) $('#nav').onclick = e => { $('#maps').hidden = false; e.currentTarget.hidden = true; };
+  $$('[data-p]', sheet).forEach(x => x.onchange = async () => { try { const ids = $$('[data-p]', sheet).filter(y => y.checked).map(y => y.dataset.p); await write(bs => bs.put({ ...b, people: ids, updated: Date.now() })); b.people = ids; $('summary small', x.closest('details')).textContent = people.filter(p => ids.includes(p.id)).map(p => p.name).join(L('、')) || L('還沒選'); } catch (e) { toast(dbError(e)); } });
+  $('#cal').onclick = () => { const c = calendar([b], { link: link() }); if (!c.n) return toast(L('這張票已經用過了')); hand(ics(c, b.title)); toast(L('匯入後打開一筆，看提醒有沒有跟著進去')); };
+  $('#sum').onclick = () => say(b);
+  if ($('#raw')) $('#raw').onclick = () => handAll(files.map(original));
+  $('#used').onclick = async () => { try { await markUsed(id, !b.used); const y = $('.sheet-body').scrollTop; await pageBooking(id); $('#info').open = true; $('.sheet-body').scrollTop = y; stale = true; } catch (e) { toast(dbError(e)); } };
   $('#del').onclick = async () => {
-    if (!await ask(`刪除「${b.title}」和它的附件？刪除後無法復原。`, '刪除')) return;
-    try { await removeBooking(id); toast('已刪除'); location.replace('#/all'); } catch (e) { toast('刪除失敗：' + e.message); }
+    try { await removeBooking(id); stale = true; closeSheet(); toast(`${L`已刪除，${KEEP_DAYS} 天內可以找回來`}`, async () => { try { await bringBack(id); stale = false; await route(); } catch (e) { toast(dbError(e)); } }); } catch (e) { toast(L('刪除失敗：') + e.message); }
   };
 }
-function missing() { view.innerHTML = `<h1>找不到這張票</h1><p class="lead">可能已經刪除。</p>${dock('<a class="btn" href="#/all">看全部的票</a>')}`; }
+const original = f => new File([f.data], f.type === PASS && !/\.pkpass$/i.test(f.name) ? f.name + '.pkpass' : f.name, { type: f.type });
+// 摘要不含訂單號和 QR code
+async function say(b) {
+  const a = arrival(b), q = b.addressLocal || b.address;
+  const text = [b.title, `${fmtDate(b.date).replace('　', ' ')}${b.time ? ' ' + clock(b.time) : ''}${b.tz ? `${L`（${zoneName(b.tz)}時間）`}` : ''}`, a ? `${L`${['flight', 'train'].includes(b.type) ? L('抵達') : L('結束')} ${clock(a.time)}${a.plus ? ` ${a.plus > 0 ? '+' : '−'}${Math.abs(a.plus)}${L('天')}` : ''}${a.zone ? `${L`（${a.zone}時間）`}` : ''}`}` : '', b.service, b.address, b.addressLocal, q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : ''].filter(Boolean).join('\n');
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (x) { if (x.name === 'AbortError') return; } }
+  copy(text, L('已複製摘要，貼到聊天室就可以'));
+}
+async function handAll(fs) {
+  if (fs.length > 1 && navigator.canShare?.({ files: fs })) { try { await navigator.share({ files: fs }); return; } catch (x) { if (x.name === 'AbortError') return; } }
+  for (const f of fs) await hand(f);
+}
+function missing() {
+  closeNow(); view.innerHTML = isApp ? `<h1>${L('找不到這張票')}</h1><p class="lead">${L('可能已經刪除。三十天內可以在「我的」裡找回來。')}</p>${dock(L('<a class="btn" href="#/all">看全部行程</a>'))}`
+    : `<h1>${L('從主畫面打開 TripDeck')}</h1><p class="lead">${L('票存在主畫面的 TripDeck 裡，瀏覽器看不到。回到主畫面點圖示，再找這張票。')}</p>${dock(L('<a class="btn" href="#/today">留在這裡</a>'))}`;
+}
 
-/* ---------- 出示 ---------- */
+/* ---------- 底部面板 ---------- */
+let opened = false, stale = false;
+const closeSheet = () => back('#/' + base);
+async function openSheet() {
+  if (opened) return;
+  opened = true; $('#shade').hidden = sheet.hidden = false; document.body.classList.add('locked');
+  view.inert = $('#tabs').inert = true;
+  sheet.focus({ preventScroll: true });
+  move($('#shade'), { opacity: [0, 1] }, .24); await move(sheet, { y: ['100%', '0%'] }, .3);
+}
+function closeNow() {
+  opened = false; $('#shade').hidden = sheet.hidden = true; sheet.innerHTML = ''; sheet.className = ''; sheet.style.transform = ''; document.body.classList.remove('locked');
+  view.inert = $('#tabs').inert = false;
+}
+async function slideAway() {
+  if (!opened) return;
+  opened = false; view.inert = $('#tabs').inert = false; document.body.classList.remove('locked');
+  move($('#shade'), { opacity: 0 }, .22); await move(sheet, { y: '100%' }, .24);
+  if (!opened) closeNow();
+}
+function dragToClose() { // 抓住上緣往下拉就收起
+  const zone = $$('.grip, .stub-main', sheet); let y0 = 0, t0 = 0, dy = 0, on = false;
+  zone.forEach(z => {
+    z.onpointerdown = e => { if (e.button) return; on = true; y0 = e.clientY; t0 = e.timeStamp; dy = 0; z.setPointerCapture(e.pointerId); };
+    z.onpointermove = e => { if (!on) return; dy = Math.max(0, e.clientY - y0); sheet.style.transform = `translateY(${dy}px)`; $('#shade').style.opacity = 1 - dy / sheet.offsetHeight; };
+    z.onpointerup = z.onpointercancel = e => {
+      if (!on) return; on = false;
+      if (dy > 120 || (dy > 24 && dy / (e.timeStamp - t0) > .5)) closeSheet();
+      else if (dy) { $('#shade').style.opacity = ''; if (still.matches) sheet.style.transform = ''; else move(sheet, { y: [dy, 0] }, .2); }
+    };
+  });
+}
+$('#shade').onclick = () => closeSheet();
+addEventListener('keydown', e => { if (e.key === 'Escape' && opened && !$('dialog[open]')) closeSheet(); });
+
+/* ---------- 出示：一律先給官方原檔 ---------- */
 let lock;
 async function keepAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* 省電模式會拒絕，不影響出示 */ } }
-async function pageShow(id, at = 0) {
+async function pageShow(id, at) {
   const b = await getOne(id);
   if (!b) return missing();
-  const ss = slides(await filesOf(id));
+  const files = await filesOf(id), ss = slides(files);
   if (!ss.length) return location.replace('#/b/' + id);
-  view.innerHTML = `<div class="show"><header><h1>${esc(b.title)}</h1><span class="mono">${esc(b.time)}</span></header>
-  <div class="rail">${ss.map(s => `<div class="slide ${s.qr ? 'qr' : ''}"><button aria-label="放大或縮小"><img src="${s.src}" alt="${esc(s.name)}"></button></div>`).join('')}</div>
-  <footer>${b.code ? `<div class="mono code">${esc(b.code)}</div>` : ''}<p><span id="count"></span>${b.online ? '這張票需要連網更新，請改開原本的 App' : '掃不到時，把螢幕調亮一點'}</p></footer>
-  <div class="row"><button class="btn" id="back">收起</button>${b.used ? '' : `<button class="btn" id="used">${usedWord(b)}</button>`}</div></div>`;
-  const rail = $('.rail'), n = () => { $('#count').textContent = ss.length > 1 ? `第${han(Math.min(ss.length, Math.round(rail.scrollLeft / rail.clientWidth) + 1))}張，共${ss.length === 2 ? '兩' : han(ss.length)}張　` : ''; };
-  rail.scrollLeft = rail.clientWidth * Math.min(+at || 0, ss.length - 1);
+  const codeAt = ss.findIndex(s => s.code), full = codeAt < 0 ? ss.length : codeAt, pass = files.find(f => f.type === PASS);
+  const start = at != null && at !== '' ? Math.min(+at || 0, ss.length - 1) : Math.max(0, ss.findIndex(s => s.main));
+  view.innerHTML = `<div class="show"><header><h1>${esc(b.title)}</h1><span class="mono">${esc(clock(b.time))}</span></header>
+  <div class="rail">${ss.map(s => `<div class="slide ${s.code ? 'qr' : ''}"><button aria-label="${L('放大或縮小')}"><img ${s.src ? `src="${s.src}"` : ''} alt="${esc(s.name)}"></button></div>`).join('')}</div>
+  <footer>${b.code ? `<div class="mono code">${esc(b.code)}</div>` : ''}<p id="count" role="status"></p></footer>
+  ${full && codeAt >= 0 ? L('<div class="modes"><button data-go="0">原本的票</button><button data-go="1">放大條碼</button></div>') : ''}
+  ${pass ? L('<div class="row one"><button class="btn main" id="wallet">用錢包打開官方票面</button></div>') : ''}
+  <div class="row"><button class="btn" id="back">${L('收起')}</button>${b.used ? '' : `<button class="btn" id="used">${usedWord(b)}</button>`}</div></div>`;
+  const rail = $('.rail'), now = () => Math.min(ss.length - 1, Math.round(rail.scrollLeft / rail.clientWidth));
+  const fetchPage = async i => { const s = ss[i], im = $$('.slide img')[i]; if (!s?.load || s.busy) return; s.busy = true; try { const u = await s.load(); if (im.isConnected) im.src = u; s.load = null; } catch { if (im.isConnected) $('#count').textContent = L('這一頁畫不出來，改用「附件」打開原始檔'); } s.busy = false; };
+  const n = () => {
+    const i = now(), s = ss[i], code = s.code, of = code ? ss.length - full : full, k = code ? i - full : i; fetchPage(i);
+    $('#count').textContent = [of > 1 ? `${L`第${han(k + 1)}張，共${of === 2 ? L('兩') : han(of)}張`}` : '', b.online ? L('這張票要連網更新，請改開原本的 App') : s.made ? L('這是備用條碼，不是官方票面') : code ? L('從原票截下來放大，內容一樣') : L('原始檔案。點一下放大，螢幕調亮比較好掃')].filter(Boolean).join(GAP);
+    $$('.modes button').forEach(x => x.setAttribute('aria-pressed', (x.dataset.go === '1') === !!code));
+  };
+  rail.scrollLeft = rail.clientWidth * start;
   rail.onscroll = n; n();
+  $$('.modes button').forEach(x => x.onclick = () => { rail.scrollTo({ left: rail.clientWidth * (x.dataset.go === '1' ? codeAt : Math.max(0, ss.findIndex(s => s.main))), behavior: still.matches ? 'auto' : 'smooth' }); });
   $$('.slide:not(.qr)').forEach(s => $('button', s).onclick = () => s.classList.toggle('zoom'));
+  if (pass) $('#wallet').onclick = () => openPass(pass);
   $('#back').onclick = () => back('#/b/' + id);
   if ($('#used')) $('#used').onclick = async () => {
     try {
-      await markUsed(id, true); location.replace('#/today');
+      await markUsed(id, true); torn = tornFrom(b, ss.find(s => s.main) || ss[0]); base = 'today'; location.replace('#/today');
       toast(`${b.title}，${usedWord(b)}`, async () => { try { await markUsed(id, false); route(); } catch (e) { toast(dbError(e)); } });
     } catch (e) { toast(dbError(e)); }
   };
   keepAwake();
+  const im = $$('.slide img')[start];
+  if (from && im?.src && !still.matches) {
+    const f = from; await im.decode().catch(() => {});
+    const t = im.getBoundingClientRect(), side = Math.min(t.width, t.height), k = Math.min(1, Math.min(f.width, f.height) / side);
+    move(im, { x: [f.x + f.width / 2 - t.x - t.width / 2, 0], y: [f.y + f.height / 2 - t.y - t.height / 2, 0], scale: [k, 1] }, .3);
+  }
+  from = null;
 }
+// 原始檔一個位元都沒動過，錢包才驗得過簽章
+function openPass(f) { return hand(original(f)); }
+const tornFrom = (b, s) => `<article class="stub ${tone(b)}"><div class="stub-main">${ticketTop(b, Date.now())}</div><div class="stub-code"><img src="${s.thumb || s.src}" alt=""></div></article>`;
 async function pageDriver(id) {
   const b = await getOne(id);
   if (!b) return missing();
-  view.innerHTML = `<div class="show"><header><h1>${esc(b.title)}</h1></header><div class="driver"><p class="big">${esc(b.addressLocal || b.address)}</p>${b.addressLocal && b.address ? `<p>${esc(b.address)}</p>` : ''}${b.phone ? `<p class="mono">${esc(b.phone)}</p>` : ''}</div><div class="row"><button class="btn" id="back">收起</button></div></div>`;
+  view.innerHTML = `<div class="show"><header><h1>${esc(b.title)}</h1></header><div class="driver"><p class="big">${esc(b.addressLocal || b.address)}</p>${b.addressLocal && b.address ? `<p>${esc(b.address)}</p>` : ''}${b.phone ? `<p class="mono">${esc(b.phone)}</p>` : ''}</div><div class="row"><button class="btn" id="back">${L('收起')}</button></div></div>`;
   $('#back').onclick = () => back('#/b/' + id);
   keepAwake();
 }
 
 /* ---------- 加入與編輯 ---------- */
+const dropped = []; let queue = [], round = 0; // queue：一次加好幾張票時，排隊等著逐張核對 // 拖進視窗的檔案
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); const fl = [...(e.dataTransfer?.files || [])]; if (!fl.length || dirty || $('dialog[open]')) return;
+  dropped.push(...fl); if (current === '#/new') route(); else go('/new');
+});
+let pasteNext = false, pasted = null;
+async function readClip() {
+  try {
+    const got = []; let text = '';
+    for (const it of await navigator.clipboard.read()) {
+      const t = it.types.find(t => t.startsWith('image/'));
+      if (t) got.push(new File([await it.getType(t)], L('貼上的圖片') + '.png', { type: t })); else if (it.types.includes('text/plain')) text += await (await it.getType('text/plain')).text();
+    }
+    if (got.length || text.trim()) return { got, text }; toast(L('剪貼簿是空的'));
+  } catch (e) { toast(e.name === 'NotAllowedError' ? L('沒有取得貼上的權限，改用選擇檔案') : L('這裡不能讀剪貼簿，改用選擇檔案')); }
+  return null;
+}
+/* ＋：四種方式，選一個就開始 */
+async function pageAdd() {
+  const pick = (id, name, sub, accept) => `<label class="way"><input type="file" id="${id}" multiple ${accept ? `accept="${accept}"` : ''}><b>${name}</b><small>${sub}</small></label>`;
+  sheet.className = 'low';
+  sheet.innerHTML = `<div class="grip"><i></i></div><div class="sheet-body"><h1>${L('加入一張票')}</h1>
+  ${pick('w-pic', L('截圖'), L('從相簿選，認出日期和訂單號'), 'image/*')}${pick('w-pdf', 'PDF', L('信箱裡的電子票，可以一次選好幾個'), 'application/pdf,.pdf')}${pick('w-pass', L('Wallet 票券'), L('航空和火車寄來的 .pkpass 檔'), '')}
+  <a class="way" href="#/new" id="w-hand"><b>${L('手動輸入')}</b><small>${L('只要名稱、日期和時間')}</small></a>
+  <p class="lead">${L('讀到的內容會先給你核對，按下儲存才會收進來。')}</p></div>${dock(`<div class="row"><button class="btn" id="back">${L('取消')}</button><button class="btn" id="w-paste">${L('貼上剛複製的')}</button></div>`)}`;
+  dragToClose(); $('#back', sheet).onclick = closeSheet;
+  $$('.way input', sheet).forEach(x => x.onchange = () => { const fl = [...x.files]; if (!fl.length) return; dropped.push(...fl); location.replace('#/new'); });
+  $('#w-hand').onclick = e => { e.preventDefault(); location.replace('#/new'); };
+  $('#w-paste').onclick = async () => { const p = await readClip(); if (!p) return; pasted = p; pasteNext = true; location.replace('#/new'); };
+}
 async function takeInbox() {
-  if (!('caches' in window) || !await caches.has('tickets-inbox')) return [];
-  const c = await caches.open('tickets-inbox'), out = [];
+  if (!('caches' in window) || !await caches.has('travel-tickets-inbox')) return [];
+  const c = await caches.open('travel-tickets-inbox'), out = [];
   for (const k of await c.keys()) {
     const r = await c.match(k), bl = await r.blob();
     out.push({ key: k, file: new File([bl], decodeURIComponent(r.headers.get('x-name')), { type: r.headers.get('content-type') }) });
@@ -192,176 +521,386 @@ function zoneOptions(sel, blank) {
   const opt = (z, n) => `<option value="${esc(z)}" ${z === sel ? 'selected' : ''}>${esc(n)}（${zoneOffset(z)}）</option>`;
   return `<option value="">${blank}</option>${extra.map(z => opt(z, zoneName(z))).join('')}${Object.entries(ZONES).map(([g, zs]) => `<optgroup label="${g}">${Object.entries(zs).map(([z, n]) => opt(z, n)).join('')}</optgroup>`).join('')}`;
 }
-function lastZone() { try { const z = localStorage.getItem('zone'); return validZone(z) ? z : phoneZone(); } catch { return phoneZone(); } }
+function lastZone() { const z = pref('zone'); return validZone(z) ? z : phoneZone(); }
 async function pageForm(id) {
-  const old = id ? await getOne(id) : null;
+  const old = id ? await getOne(id) : null, turn = ++round;
   if (id && !old) return missing();
   let files = id ? await filesOf(id) : [], inbox = [];
-  const b = old || normalize({ type: 'ticket', tz: lastZone() }), v = k => esc(b[k]);
-  const more = !!id && ['endDate', 'endTime', 'code', 'address', 'addressLocal', 'phone', 'cancelBy', 'note'].some(k => b[k]) || b.online;
+  const queued = !id && queue.length ? queue.shift() : null, people = byMe(await getAll('people'));
+  const defs = await getAll('trips'), b = old || normalize({ type: 'ticket', tz: lastZone() }), v = k => esc(b[k]);
+  const more = !!id && ['endDate', 'endTime', 'code', 'address', 'addressLocal', 'phone', 'cancelBy', 'note', 'service', 'coach', 'seat', 'terminal', 'gate', 'addressEnd', 'price'].some(k => b[k]) || b.online;
   dirty = false;
-  view.innerHTML = `<h1>${id ? '編輯這張票' : '加入一張票'}</h1>${id ? '' : installNote()}
-  <form novalidate id="form">
-  <div class="thumbs" id="th"></div>
-  <label class="btn pick"><input type="file" id="file" multiple accept="image/*,application/pdf,.pdf"><span id="pick">選擇截圖或 PDF</span></label><p class="err" id="ferr" role="alert"></p>
-  <label>名稱<input name="title" value="${v('title')}" placeholder="機場接送" autocomplete="off"></label><p class="err" id="e-title" role="alert"></p>
-  <label>類型<select name="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${b.type === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-  <div class="two"><label><span id="l1">日期</span><input type="date" name="date" value="${v('date')}"></label><label>時間<input type="time" name="time" value="${v('time')}"></label></div><p class="err" id="e-date" role="alert"></p>
-  <label>哪裡的時間<select name="tz">${zoneOptions(b.tz, '跟著手機所在地')}</select></label>
-  <details id="more" ${more ? 'open' : ''}><summary>更多</summary>
-  <div class="two"><label><span id="l2"></span><input type="date" name="endDate" value="${v('endDate')}"></label><label>時間<input type="time" name="endTime" value="${v('endTime')}"></label></div><p class="err" id="e-end" role="alert"></p>
-  <label id="ez">抵達地的時間<select name="endTz">${zoneOptions(b.endTz, '和出發地相同')}</select></label>
-  <label>訂單號<input class="mono" name="code" value="${v('code')}" autocomplete="off" autocapitalize="characters"></label>
-  <label>地址<textarea name="address">${v('address')}</textarea></label>
-  <label>當地文字的地址，給司機看<textarea name="addressLocal">${v('addressLocal')}</textarea></label>
-  <label>電話<input class="mono" type="tel" name="phone" value="${v('phone')}"></label>
-  <label>免費取消期限<input type="date" name="cancelBy" value="${v('cancelBy')}"></label>
-  <label>備註<textarea name="note">${v('note')}</textarea></label>
-  <label class="check"><input type="checkbox" name="online" ${b.online ? 'checked' : ''}><span>QR code 會定時更新，要連網才能出示</span></label></details></form>
-  ${dock('<div class="row"><button class="btn" id="back">取消</button><button class="btn main" id="save" form="form">儲存</button></div>')}`;
+  view.innerHTML = `<h1>${id ? L('編輯這張票') : queued ? `${L`核對第 ${queued.n} 張，共 ${queued.of} 張`}` : L('加入一張票')}</h1>${id || queued ? '' : installNote()}
+  <form novalidate id="form" class="slip">
+  <div class="slip-top"><div class="thumbs" id="th"></div>
+  <label class="btn pick"><input type="file" id="file" multiple accept="image/*,application/pdf,.pdf,.pkpass,application/vnd.apple.pkpass"><span id="pick">${L('加截圖、PDF 或 Wallet 票券')}</span></label><button type="button" class="btn" id="paste">${L('從剪貼簿貼上')}</button><p class="err" id="ferr" role="alert"></p><button type="button" class="plain" id="split" hidden>${L('這些是不同的票，分開核對')}</button></div>
+  <div class="slip-main"><p class="hint" id="hint" role="status"></p><details class="fold raw" id="raw" hidden><summary>${L('看讀到的文字')}</summary><pre></pre></details><label>${L('名稱')}<input name="title" value="${v('title')}" placeholder="${L('機場接送，或台北 → 曼谷')}" autocomplete="off"></label><p class="err" id="e-title" role="alert"></p>
+  <label>${L('類型')}<select name="type">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${b.type === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+  <div class="two"><label><span id="l1">${L('日期')}</span><input type="date" name="date" value="${v('date')}"></label><label>${L('時間')}<input type="time" name="time" value="${v('time')}"></label></div><p class="err" id="e-date" role="alert"></p>
+  <label>${L('城市')}<input name="city" value="${esc(L(b.city))}" placeholder="${L('曼谷')}" autocomplete="off"></label>
+  <label>${L('哪裡的時間')}<select name="tz">${zoneOptions(b.tz, L('跟著手機所在地'))}</select></label>
+  <label>${L('行程')}<select name="trip"><option value="">${L('依日期自動安排')}</option>${defs.map(t => `<option value="${t.id}" ${b.trip === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+  <details id="more" ${more ? 'open' : ''}><summary>${L('更多')}</summary>
+  <div class="two"><label><span id="l2"></span><input type="date" name="endDate" value="${v('endDate')}"></label><label>${L('時間')}<input type="time" name="endTime" value="${v('endTime')}"></label></div><p class="err" id="e-end" role="alert"></p>
+  <label id="ez">${L('抵達地的時間')}<select name="endTz">${zoneOptions(b.endTz, L('和出發地相同'))}</select></label>
+  <div class="two even kindf" data-for="flight train"><label data-l="${L('flight:航班|train:車次')}"><input class="mono" name="service" value="${v('service')}" placeholder="ICE 577" autocomplete="off" autocapitalize="characters"></label><label data-for="train">${L('車廂')}<input class="mono" name="coach" value="${v('coach')}" autocomplete="off"></label><label data-for="flight">${L('航廈')}<input class="mono" name="terminal" value="${v('terminal')}" autocomplete="off"></label></div>
+  <div class="two even kindf" data-for="flight train ticket event"><label data-for="flight ticket event" data-l="${L('flight:登機門|ticket:入口|event:入口')}"><input class="mono" name="gate" value="${v('gate')}" autocomplete="off"></label><label>${L('座位')}<input class="mono" name="seat" value="${v('seat')}" autocomplete="off"></label></div>
+  <label data-for="rental" class="kindf">${L('還車地點，和取車不同才填')}<textarea name="addressEnd">${v('addressEnd')}</textarea></label>
+  <label>${L('訂單號')}<input class="mono" name="code" value="${v('code')}" autocomplete="off" autocapitalize="characters"></label>
+  <label>${L('地址')}<textarea name="address">${v('address')}</textarea></label>
+  <label>${L('當地文字的地址，給司機看')}<textarea name="addressLocal">${v('addressLocal')}</textarea></label>
+  <label>${L('電話')}<input class="mono" type="tel" name="phone" value="${v('phone')}"></label>
+  <div class="two"><label>${L('免費取消到')}<input type="date" name="cancelBy" value="${v('cancelBy')}"></label><label>${L('時間')}<input type="time" name="cancelTime" value="${v('cancelTime')}"></label></div>
+  <label data-for="flight">${L('線上報到')}<select name="checkin">${[[24, L('起飛前 24 小時開放')], [48, L('起飛前 48 小時開放')], [0, L('不用提醒')]].map(([n, t]) => `<option value="${n}" ${b.checkin === n ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+  ${people.length ? `<fieldset class="ppl"><legend>${L('旅伴')}</legend>${people.map(p => `<label class="check"><input type="checkbox" name="who" value="${p.id}" ${b.people.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</fieldset>` : ''}
+  <div class="two"><label>${L('金額')}<input class="mono" name="price" inputmode="decimal" value="${v('price')}" autocomplete="off"></label><label>${L('幣別')}<select name="cur"><option value=""></option>${[...new Set([b.cur, ...CUR])].filter(Boolean).map(c => `<option ${b.cur === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>
+  <label>${L('備註')}<textarea name="note">${v('note')}</textarea></label>
+  <label class="check"><input type="checkbox" name="online" ${b.online ? 'checked' : ''}><span>${L('QR code 會定時更新，要連網才能出示')}</span></label></details></div></form>
+  ${dock(L('<div class="row"><button class="btn" id="back">取消</button><button class="btn main" id="save" form="form">儲存</button></div>'))}`;
   const form = $('#form'), btn = $('#save');
+  const touched = new Set(id ? [...TEXT, 'type', 'tz', 'endTz'].filter(k => b[k]) : []);
+  form.addEventListener('input', e => { if (e.isTrusted) touched.add(e.target.name); });
+  // 用讀到的內容預填，不蓋掉已經填過的
+  const fill = g => {
+    let n = 0;
+    for (const [k, x] of Object.entries(g || {})) { const el = form.elements[k]; if (!x || !el || touched.has(k)) continue; el.value = k === 'city' ? L(x) : x; if (el.value) { touched.add(k); n++; } }
+    if (n) { dirty = true; labels(); if (g.endDate || g.code || g.address || g.service || g.seat) $('#more').open = true; $('#hint').textContent = g.unsure ? L('日期寫法有兩種可能，月和日可能相反。儲存前一定要核對。') : files.some(f => f.ocr) ? L('這些是從圖片認出來的字，可能認錯。對照原圖再儲存。') : L('已經從檔案讀出內容，儲存前看一眼日期和時間。'); }
+  };
+  const fromPlace = () => { // 認得城市就順手選好時區
+    const t = form.type.value, r = cities({ type: t, title: form.elements.title.value }), c = r ? place(r[0]) : place(form.city.value) || (form.elements.title.value && place(form.elements.title.value));
+    if (c && !touched.has('tz')) form.tz.value = c.tz;
+    if (r && !touched.has('endTz') && place(r[1])) form.endTz.value = place(r[1]).tz;
+    if (!touched.has('city')) { const n = r ? place(r[1])?.name : c?.name; if (n) form.city.value = L(n); }
+  };
+  ['title', 'city', 'type'].forEach(k => form.elements[k].addEventListener('change', fromPlace));
   const labels = () => {
     const t = form.type.value;
-    $('#l1').textContent = t === 'hotel' ? '入住日期' : t === 'flight' ? '起飛日期' : '日期';
-    $('#l2').textContent = t === 'hotel' ? '退房日期' : t === 'flight' ? '抵達日期' : '結束日期';
-    $('#ez').hidden = t !== 'flight';
+    $('#l1').textContent = t === 'hotel' ? L('入住日期') : t === 'flight' ? L('起飛日期') : t === 'rental' ? L('取車日期') : L('日期');
+    $('#l2').textContent = t === 'hotel' ? L('退房日期') : ['flight', 'train'].includes(t) ? L('抵達日期') : t === 'rental' ? L('還車日期') : L('結束日期');
+    $$('[data-for]', form).forEach(x => { x.hidden = !x.dataset.for.split(' ').includes(t); });
+    $$('[data-l]', form).forEach(x => { const w = Object.fromEntries(x.dataset.l.split('|').map(y => y.split(':')))[t]; if (w) { if (x.firstChild.nodeType !== 3) x.prepend(''); x.firstChild.data = w; } });
+    $('#ez').hidden = !['flight', 'train'].includes(t);
   };
   labels();
-  form.type.onchange = () => { labels(); if (['hotel', 'flight'].includes(form.type.value)) $('#more').open = true; };
+  form.type.onchange = () => { labels(); if (['hotel', 'flight', 'train', 'rental', 'event'].includes(form.type.value)) $('#more').open = true; };
   form.addEventListener('input', () => { dirty = true; $$('.err[id^=e-]', form).forEach(x => { x.textContent = ''; }); });
   const draw = () => {
     if (!form.isConnected) return;
-    $('#th').innerHTML = files.map((f, i) => `<div class="att"><span class="pic"><img src="${slides([f])[0].src}" alt=""></span><small>${f.qr.length ? `找到 ${f.qr.length} 個 QR` : esc(f.name)}</small><button type="button" data-i="${i}" aria-label="移除 ${esc(f.name)}">移除</button></div>`).join('');
+    $('#th').innerHTML = files.map((f, i) => `<div class="att"><span class="pic"><img src="${thumb(f)}" alt=""></span><small>${f.qr.length ? `${L`找到 ${f.qr.length} 個條碼`}` : esc(f.name)}</small><button type="button" data-i="${i}" aria-label="${L`移除 ${esc(f.name)}`}">${L('移除')}</button></div>`).join('');
+    const read = files.map(f => f.words?.trim()).filter(Boolean).join('\n\n'); $('#raw').hidden = !read || !!id; $('#raw pre').textContent = read.slice(0, 6000);
+    $('#split').hidden = !!id || !!queued || files.length < 2;
     $$('#th button').forEach(x => x.onclick = () => { files.splice(+x.dataset.i, 1); dirty = true; draw(); });
   };
   draw();
   const add = async fl => {
-    btn.disabled = true; const errs = [];
-    for (const [i, f] of fl.entries()) {
-      $('#pick').textContent = `處理中 ${i + 1}／${fl.length}`;
+    btn.disabled = true; const errs = [], ocr = await ocrReady().catch(() => false);
+    for (const [i, x] of fl.entries()) {
+      const isPic = /^image\//.test(x.type); $('#pick').textContent = `${isPic && ocr ? L('辨識文字中') : L('處理中')} ${i + 1}／${fl.length}`;
       try {
-        const r = await processFile(f); files.push(r); dirty = true; draw();
-        if (r.total > MAX_PAGES) errs.push(`${f.name}：只收前 ${MAX_PAGES} 頁，全部共 ${r.total} 頁`);
-      } catch (e) { errs.push(`${f.name}：${e.message}`); }
+        const r = await processFile(x, ocr ? readImage : null); r.inbox = x.inbox; if (turn !== round || !form.isConnected) return;
+        files.push(r); dirty = true; if (!files.slice(0, -1).some(x => x.hint)) fill(r.hint); draw();
+        if (isPic && !ocr && !r.hint) $('#hint').textContent = L('文字辨識還沒下載好，這張先自己填。');
+        if (r.total > MAX_PAGES) errs.push(`${L`${x.name}：共 ${r.total} 頁都收好了，只在前 ${MAX_PAGES} 頁找條碼`}`);
+      } catch (e) { errs.push(`${x.name}：${e.message}`); }
       if (!form.isConnected) return;
     }
-    $('#pick').textContent = '選擇截圖或 PDF'; $('#ferr').textContent = errs.join('\n'); btn.disabled = false;
+    $('#pick').textContent = L('加截圖、PDF 或 Wallet 票券'); $('#ferr').textContent = errs.join('\n'); btn.disabled = false;
+    // 讀到不同的票就排隊，一張一張給使用者核對，不直接存
+    const xs = files.filter(f => f.hint?.date), k = f => [f.hint.title, f.hint.date, f.hint.time, f.hint.code].join('|');
+    if (!id && !queued && xs.length > 1 && xs.length === files.length && new Set(xs.map(k)).size === xs.length && await ask(`${L`讀到 ${xs.length} 張不同的票。要一張一張核對，再收進各自的日期嗎？`}`, L('逐張核對'))) split();
   };
-  const clearInbox = async () => { if (inbox.length) { const c = await caches.open('tickets-inbox'); for (const x of inbox) await c.delete(x.key); } };
+  const split = () => { queue = files.map((f, i) => ({ f, n: i + 1, of: files.length })); dirty = false; pageForm(); scrollTo(0, 0); };
+  $('#split').onclick = split;
+  $('#paste').onclick = async () => { const p = await readClip(); if (!p) return; if (p.got.length) await add(p.got); else { fill(guess(p.text)); form.dataset.said = p.text; if (!$('#hint').textContent) toast(L('這段文字讀不出日期或訂單號')); } };
+  const clearInbox = async () => { if (inbox.length) { const c = await caches.open('travel-tickets-inbox'); for (const x of inbox) await c.delete(x.key); } };
+  if (pasteNext) { pasteNext = false; if (pasted) { const { got, text } = pasted; pasted = null; if (got.length) setTimeout(() => add(got)); else if (text) { fill(guess(text)); form.dataset.said = text; } } }
   $('#file').onchange = e => { const fl = [...e.target.files]; e.target.value = ''; add(fl); };
-  $('#back').onclick = async () => { if (dirty && !await ask('放棄還沒儲存的修改？', '放棄')) return; dirty = false; await clearInbox(); back(id ? '#/b/' + id : '#/today'); };
+  $('#back').onclick = async () => { const rest = queue.length; if ((dirty || rest) && !await ask(rest ? `${L`這張和後面 ${rest} 張都不收了？已經儲存的會留著。`}` : L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; queue = []; await clearInbox(); back(id ? '#/b/' + id : '#/today'); };
   form.onsubmit = async e => {
     e.preventDefault();
-    const n = { ...b, id: b.id || uid(), type: form.type.value, tz: form.tz.value, endTz: form.type.value === 'flight' ? form.endTz.value : '', online: form.online.checked, updated: Date.now() };
-    TEXT.forEach(k => { n[k] = form[k].value.trim(); });
-    $('#e-title').textContent = n.title ? '' : '取一個認得出來的名稱';
-    $('#e-date').textContent = validDate(n.date) ? '' : '選日期，才知道什麼時候要用';
-    $('#e-end').textContent = n.endDate && n.date && (n.endDate < n.date || finishOf(n) <= startOf(n)) ? '結束要晚於開始' : '';
+    const n = { ...b, id: b.id || uid(), trip: form.trip.value, type: form.type.value, tz: form.tz.value, endTz: ['flight', 'train'].includes(form.type.value) ? form.endTz.value : '', checkin: +form.checkin.value, people: people.length ? $$('[name=who]', form).filter(x => x.checked).map(x => x.value) : b.people, words: [...files.map(f => f.words || ''), form.dataset.said || ''].join('\n').trim().slice(0, 8000) || b.words || '', online: form.online.checked, updated: Date.now() };
+    TEXT.forEach(k => { n[k] = form.elements[k].value.trim(); });
+    n.city = place(n.city)?.name || n.city;
+    $('#e-title').textContent = n.title ? '' : L('取一個認得出來的名稱');
+    $('#e-date').textContent = validDate(n.date) ? '' : L('選日期，才知道什麼時候要用');
+    $('#e-end').textContent = n.endDate && n.date && ((n.endDate < n.date && n.type !== 'flight') || finishOf(n) <= startOf(n)) ? L('結束要晚於開始') : '';
     if ($('#e-end').textContent) $('#more').open = true;
+    if (old && (old.date !== n.date || old.time !== n.time)) n.checked = 0;
     const bad = $$('.err[id^=e-]', form).find(x => x.textContent);
     if (bad) return bad.scrollIntoView({ block: 'center' });
     btn.disabled = true;
     try {
-      await saveBooking(n, files); await clearInbox();
+      await saveBooking(n, files.map(({ hint, ocr, inbox, ...f }) => f));
+      if (queue.length || queued) { const c = files[0]?.inbox && await caches.open('travel-tickets-inbox'); if (c) await c.delete(files[0].inbox); } else await clearInbox();
       dirty = false; persist();
-      try { if (n.tz) localStorage.setItem('zone', n.tz); } catch { /* 只是方便下次預選 */ }
-      toast('收好了');
-      if (id) back('#/b/' + id); else location.replace('#/b/' + n.id);
+      if (n.tz) setPref('zone', n.tz);
+      if (queue.length) { toast(`${L`收好了，還有 ${queue.length} 張`}`); await pageForm(); scrollTo(0, 0); return; }
+      toast(L('收好了'));
+      const hit = clashes(await getAll('bookings')).filter(c => c.ids.includes(n.id));
+      if (id) back('#/b/' + id); else if (queued) { openTrips.clear(); location.replace('#/all'); } else location.replace('#/b/' + n.id);
+      if (hit.length) { await new Promise(r => setTimeout(r, 450)); await ask(hit.map(c => c.text).join('\n'), L('知道了'), true); }
     } catch (x) { btn.disabled = false; toast(dbError(x)); }
   };
-  if (!id) { inbox = await takeInbox(); if (inbox.length) add(inbox.map(x => x.file)); }
+  if (queued) { files = [queued.f]; dirty = true; fill(queued.f.hint); draw(); return; }
+  if (!id) { inbox = await takeInbox(); if (inbox.length) {
+    const said = inbox.find(x => x.file.name === 'text'), fl = inbox.filter(x => x !== said).map(x => { x.file.inbox = x.key; return x.file; });
+    if (dropped.length) fl.push(...dropped.splice(0)); if (fl.length) await add(fl); if (said && form.isConnected) fill(guess(await said.file.text()));
+  } else if (dropped.length) add(dropped.splice(0)); }
 }
 
-/* ---------- 匯入與設定 ---------- */
+/* ---------- 我的 ---------- */
+const top = (t, sub = '') => `<h1>${t}</h1>${sub ? `<p class="lead">${sub}</p>` : ''}`;
+const backDock = (more = '') => dock(`<div class="row"><button class="btn" id="back">${L('返回')}</button>${more}</div>`);
+const wireBack = (to = '#/me') => { $('#back').onclick = () => back(to); };
+const byMe = xs => [...xs].sort((a, b) => b.me - a.me || a.name.localeCompare(b.name));
+async function pageMe() {
+  const people = byMe(await getAll('people')), trash = await getTrash(), last = +pref('backup') || 0, me = people.find(p => p.me), pals = people.filter(p => !p.me);
+  const it = (href, name, note = '') => `<li><a href="#/${href}">${name}<small>${note}</small></a></li>`;
+  const ago = last ? dayDiff(wall(last, '').date, todayIn('')) : -1;
+  view.innerHTML = `<h1 class="big-h">${L('我的')}</h1>
+  <a class="sos" href="#/sos"><b>${L('緊急資訊')}</b><small>${L('當地報警和救護、駐外館處、旅平險')}</small></a>
+  <h2 class="sec">${L('旅行文件')}</h2><ul class="links">${it('docs', L('護照與簽證'), me?.expiry ? `${L`效期到 ${esc(fmtDate(me.expiry).split('　')[0])}`}` : L('還沒填'))}${it('people', L('同行旅伴'), pals.length ? `${L`${pals.length} 位`}` : '')}</ul>
+  <h2 class="sec">${L('資料')}</h2><ul class="links">${it('settings', L('備份與匯入'), ago < 0 ? L('還沒備份過') : ago ? `${L`上次是 ${ago} 天前`}` : L('今天備份過'))}${it('trash', L('最近刪除'), trash.length ? `${L`${trash.length} 張`}` : '')}</ul>
+  <h2 class="sec">${L('設定')}</h2><ul class="links">${it('lock', L('密碼鎖'), hasPin() ? L('開啟') : L('關閉'))}${it('prefs', L('語言與時間格式'))}</ul>${installNote()}`;
+}
+const flag = p => { if (!p.expiry) return ''; const t = todayIn(''); return p.expiry < t ? L('已經過期') : dayDiff(t, p.expiry) < 184 ? L('不到六個月') : ''; };
+async function pageDocs() {
+  const people = byMe(await getAll('people'));
+  view.innerHTML = `${top(L('護照與簽證'), L('只記國別和效期，不用填號碼。很多國家要求護照至少還有六個月，快到時首頁會提醒。'))}
+  ${people.length ? `<ul class="links">${people.map(p => `<li><a class="gap" href="#/person/${p.id}"><b>${esc(p.name)}</b><small>${p.expiry ? esc([p.country && L(p.country), `${L`護照效期到 ${fmtDate(p.expiry).split('　')[0]}`}`, flag(p)].filter(Boolean).join(GAP)) : L('還沒填護照效期')}</small>${p.visas.map(v => `<small>${esc(L`${L(v.country)}簽證${v.until ? `${L`到 ${fmtDate(v.until).split('　')[0]}`}` : ''}`)}</small>`).join('')}</a></li>`).join('')}</ul>` : ''}
+  ${backDock(`<a class="btn main" href="#/person/${people.some(p => p.me) ? 'new' : 'me'}">${people.some(p => p.me) ? L('加一位旅伴') : L('填我的護照')}</a>`)}`; wireBack();
+}
+async function pagePeople() {
+  const people = byMe(await getAll('people')).filter(p => !p.me), list = await getAll('bookings');
+  view.innerHTML = `${top(L('同行旅伴'), L('加進來之後，可以在每張票裡勾選是誰的票，也能用名字搜尋。'))}
+  ${people.length ? `<ul class="links">${people.map(p => { const n = list.filter(b => b.people.includes(p.id)).length; return `<li><a href="#/person/${p.id}">${esc(p.name)}<small>${n ? `${L`${n} 張票`}` : ''}</small></a></li>`; }).join('')}</ul>` : ''}
+  ${backDock(`<a class="btn main" href="#/person/new">${L('加一位旅伴')}</a>`)}`; wireBack();
+}
+async function pagePerson(id) {
+  const people = await getAll('people'), old = people.find(p => p.id === id), p = old || cleanPerson({ id: uid(), me: id === 'me' && !people.some(x => x.me), name: id === 'me' ? L('我') : '', country: zh ? '台灣' : '' });
+  if (!old && !['me', 'new'].includes(id)) return location.replace('#/people');
+  const lands = [...new Set([...CITY.values()].map(c => c.country))], opt = v => `<option value=""></option>${lands.map(c => `<option value="${c}" ${c === v ? 'selected' : ''}>${esc(L(c))}</option>`).join('')}`;
+  const visa = (v = { country: '', until: '' }) => `<div class="two even visa"><label>${L('簽證國家')}<select name="vc">${opt(v.country)}</select></label><label>${L('簽證到期')}<input type="date" name="vu" value="${esc(v.until)}"></label></div>`;
+  dirty = false;
+  view.innerHTML = `${top(p.me ? L('我的護照') : old ? L('編輯旅伴') : L('加一位旅伴'))}<form novalidate id="form" class="slip"><div class="slip-main whole"><label>${L('名字')}<input name="name" value="${esc(p.name)}" autocomplete="off"></label><p class="err" id="e-name" role="alert"></p>
+  <label>${L('護照國別')}<select name="country">${opt(p.country)}</select></label><label>${L('護照效期')}<input type="date" name="expiry" value="${esc(p.expiry)}"></label><div id="visas">${p.visas.map(visa).join('')}</div><button type="button" class="plain" id="addv">${L('加一個簽證')}</button></div></form>
+  ${old ? `<ul class="links"><li><button id="del">${L('刪除這個人')}</button></li></ul>` : ''}${dock(L('<div class="row"><button class="btn" id="back">取消</button><button class="btn main" id="save" form="form">儲存</button></div>'))}`;
+  const f = $('#form'); f.oninput = () => { dirty = true; };
+  $('#addv').onclick = () => { $('#visas').insertAdjacentHTML('beforeend', visa()); dirty = true; };
+  $('#back').onclick = async () => { if (dirty && !await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; back('#/me'); };
+  f.onsubmit = async e => {
+    e.preventDefault(); const name = f.elements.name.value.trim(); $('#e-name').textContent = name ? '' : L('填一個名字'); if (!name) return;
+    const n = cleanPerson({ ...p, name, country: f.country.value, expiry: f.expiry.value, updated: Date.now(), visas: $$('.visa', f).map(v => ({ country: $('[name=vc]', v).value, until: $('[name=vu]', v).value })).filter(v => v.country) });
+    try { await write((bs, fs, ts, ps) => ps.put(n)); dirty = false; toast(L('存好了')); back('#/me'); } catch (x) { toast(dbError(x)); }
+  };
+  if ($('#del')) $('#del').onclick = async () => {
+    if (!await ask(`${L`刪除「${p.name}」？護照效期和簽證會一起刪掉，無法復原。票會留著。`}`, L('刪除'))) return;
+    const raw = await getRaw('bookings');
+    try { await write((bs, fs, ts, ps) => { ps.delete(p.id); raw.filter(b => b.people.includes(p.id)).forEach(b => bs.put({ ...b, people: b.people.filter(x => x !== p.id) })); }); dirty = false; back('#/me'); } catch (x) { toast(dbError(x)); }
+  };
+}
+/* 緊急資訊：完全離線，依行程決定先列哪個國家 */
+const dial = n => `tel:${n}`, shownNo = n => n.replace(/^(\+(?:66|81|61|420|49|43|421|36|34|39|886))(\d+)$/, '$1 $2');
+let sosAt = '';
+async function pageSos() {
+  const trips = (await load()).filter(t => !t.over), mine = [...new Set(trips.flatMap(t => t.countries))].filter(c => c !== '台灣'), ins = await getNote('insurance') || {}, me = (await getAll('people')).find(p => p.me);
+  const known = [...Object.keys(SOS), ...EU_ONLY], all = [...new Set([...mine, ...known])], at = all.includes(sosAt) ? sosAt : mine[0] || known[0], d = SOS[at] || (EU_ONLY.includes(at) ? EU_LOCAL : null), tw = !me?.country || me.country === '台灣';
+  const no = (n, k, ...subs) => `<li><a class="call" href="${dial(n)}"><span>${esc(L(k))}${subs.filter(Boolean).map(x => `<small>${esc(L(x))}</small>`).join('')}</span><b class="mono">${esc(shownNo(n))}</b></a></li>`;
+  view.innerHTML = `${top(L('緊急資訊'))}<label class="set">${L('國家')}<select id="land">${all.map(c => `<option value="${c}" ${c === at ? 'selected' : ''}>${esc(L(c))}</option>`).join('')}</select></label>
+  ${d ? `<ul class="links calls">${d.local.map(([k, n]) => no(n, k)).join('')}</ul>` : `<p class="lead">${L`還沒有查證過${esc(L(at))}的當地電話，出發前先自己查好存起來。`}</p>`}
+  ${tw ? `<h2 class="sec">${L('台灣駐外館處')}</h2><p class="lead">${L('急難電話只給車禍、搶劫這類危及安全的狀況。一般護照問題打上班時間的電話。')}</p>
+  ${(d?.office || []).map(([name, sos, day, area]) => `<ul class="links calls">${no(sos, name, '急難電話', area)}${day ? no(day, '上班時間') : ''}</ul>`).join('')}<ul class="links calls">${no(MOFA.free, '外交部緊急聯絡中心', '二十四小時，國外撥打要付費')}</ul>` : ''}
+  <h2 class="sec">${L('旅平險')}</h2><form id="ins" class="slip"><div class="slip-main whole"><label>${L('保險公司')}<input name="name" value="${esc(ins.name)}" autocomplete="off"></label><label>${L('海外急難電話')}<input class="mono" type="tel" name="phone" value="${esc(ins.phone)}"></label><label>${L('保單號碼')}<input class="mono" name="no" value="${esc(ins.no)}" autocomplete="off"></label></div></form>${ins.phone ? `<ul class="links calls">${no(ins.phone.replace(/[^\d+*#,]/g, ''), ins.name || '保險公司')}</ul>` : ''}
+  <details class="fold"><summary>${L`資料來源，${esc(CHECKED)} 查證`}</summary><ul class="links src">${[...(d?.src || []), MOFA.src].map(u => `<li><a target="_blank" rel="noopener" href="${u}">${esc(new URL(u).hostname)}</a></li>`).join('')}</ul><p class="lead">${L('號碼會變，出發前連網打開來源再看一次。')}</p></details>${backDock()}`;
+  wireBack(); $('#land').onchange = e => { sosAt = e.target.value; pageSos(); };
+  $('#ins').onsubmit = e => e.preventDefault();
+  $('#ins').onchange = async () => { const f = $('#ins').elements; try { await write((bs, fs, ts, ps, ns) => ns.put({ id: 'insurance', name: f.name.value.trim(), phone: f.phone.value.trim(), no: f.no.value.trim() })); toast(L('存好了')); } catch (x) { toast(dbError(x)); } };
+}
+async function pageTrash() {
+  const xs = await getTrash();
+  view.innerHTML = `${top(L('最近刪除'), `${L`刪掉的票在這裡留 ${KEEP_DAYS} 天，之後連同附件清掉。`}`)}
+  ${xs.length ? `<ul class="links trash">${xs.map(b => `<li><span>${esc(b.title)}<small>${esc(fmtDate(b.date).split('　')[0])}${GAP}${L`剩 ${daysLeft(b)} 天`}</small></span><button data-back="${b.id}">${L('找回來')}</button><button data-rm="${b.id}">${L('永久刪除')}</button></li>`).join('')}</ul>` : `<p class="lead"><b>${L('這裡是空的。')}</b></p>`}${backDock()}`;
+  wireBack();
+  $$('[data-back]').forEach(x => x.onclick = async () => { try { await bringBack(x.dataset.back); toast(L('放回行程了')); pageTrash(); } catch (e) { toast(dbError(e)); } });
+  $$('[data-rm]').forEach(x => x.onclick = async () => { const b = xs.find(b => b.id === x.dataset.rm); if (!await ask(`${L`永久刪除「${b.title}」和它的附件？這個動作無法復原。`}`, L('永久刪除'))) return; try { await purge(b.id); pageTrash(); } catch (e) { toast(dbError(e)); } });
+}
+async function pagePrefs() {
+  view.innerHTML = `${top(L('語言與時間格式'))}<div class="two even"><label class="set">${L('語言')}<select id="lang"><option value="">${L('自動')}</option><option value="zh" ${pref('lang') === 'zh' ? 'selected' : ''}>中文</option><option value="en" ${pref('lang') === 'en' ? 'selected' : ''}>English</option></select></label><label class="set">${L('時間格式')}<select id="clock"><option value="">${L('自動')}</option><option value="24" ${pref('clock') === '24' ? 'selected' : ''}>${L('24 小時制')}</option><option value="12" ${pref('clock') === '12' ? 'selected' : ''}>${L('12 小時制')}</option></select></label></div><p class="lead">${L('日期和金額的寫法跟著手機的地區設定。')}</p>${backDock()}`;
+  wireBack(); ['lang', 'clock'].forEach(k => { $('#' + k).onchange = e => { setPref(k, e.target.value); location.reload(); }; });
+}
+/* ---------- 密碼鎖 ---------- */
+async function pageLock() {
+  const on = hasPin();
+  view.innerHTML = `${top(L('密碼鎖'), L('打開 TripDeck 時要先輸入密碼。它擋住拿起你手機的人，但資料本身沒有加密，備份檔也沒有。'))}
+  ${on ? `<ul class="links"><li><button id="off">${L('關閉密碼鎖')}</button></li></ul>${backDock()}` : `<form id="form" class="slip"><div class="slip-main whole"><label>${L('設四到八位數字')}<input name="a" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></label><label>${L('再輸入一次')}<input name="b" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8"></label><p class="err" role="alert"></p></div></form>${backDock(`<button class="btn main" form="form">${L('開啟')}</button>`)}`}`;
+  wireBack();
+  if (on) { $('#off').onclick = async () => { if (await askPin(true)) { clearPin(); toast(L('密碼鎖關掉了')); pageLock(); } }; return; }
+  $('#form').onsubmit = async e => {
+    e.preventDefault(); const { a, b } = e.target.elements, err = $('.err', e.target);
+    err.textContent = !validPin(a.value) ? L('要四到八位數字') : a.value !== b.value ? L('兩次輸入不一樣') : ''; if (err.textContent) return;
+    try {
+      const code = await setPin(a.value);
+      view.innerHTML = `${top(L('記下救援碼'), L('忘記密碼時用它打開。只會顯示這一次，抄在紙上或存進密碼管理工具，不要只存在這支手機的相簿。'))}<p class="rescue mono">${esc(code)}</p>${dock(`<div class="row"><button class="btn" id="cp">${L('複製')}</button><button class="btn main" id="ok">${L('記好了')}</button></div>`)}`;
+      $('#cp').onclick = () => copy(code); $('#ok').onclick = () => location.replace('#/me');
+    } catch { err.textContent = L('沒有設定成功，再試一次'); }
+  };
+}
+// 蓋住整個畫面，答對才放行。確認身分時可以取消
+function askPin(cancel = false) {
+  const el = $('#lock'); el.hidden = false; document.body.classList.add('locked');
+  for (const s of ['#view', '#tabs', '#sheet']) $(s).inert = true;
+  el.innerHTML = `<form autocomplete="off"><h1>TripDeck</h1><label>${L('密碼')}<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="16"></label><p class="err" role="alert"></p><button class="btn main">${L('打開')}</button><button type="button" class="plain" id="lost">${L('忘記密碼，用救援碼')}</button>${cancel ? `<button type="button" class="plain" id="no">${L('取消')}</button>` : ''}</form>`;
+  const pin = $('#pin'), err = $('.err', el), f = $('form', el); pin.focus();
+  return new Promise(ok => {
+    const end = v => { el.hidden = true; el.innerHTML = ''; $('#view').inert = $('#tabs').inert = opened; $('#sheet').inert = false; if (!opened) document.body.classList.remove('locked'); ok(v); };
+    $('#lost').onclick = () => { pin.inputMode = 'text'; pin.type = 'text'; pin.autocapitalize = 'characters'; pin.value = ''; pin.placeholder = 'XXXX-XXXX-XXXX'; pin.focus(); };
+    if (cancel) $('#no').onclick = () => end(false);
+    f.onsubmit = async e => {
+      e.preventDefault(); const w = waitFor(); if (w) { err.textContent = `${L`錯太多次，等 ${w} 秒再試`}`; return; }
+      const r = await tryPin(pin.value);
+      if (!r) { pin.value = ''; err.textContent = L('密碼不對'); return; }
+      if (r === 'key' && !cancel) { clearPin(); toast(L('密碼鎖關掉了，到「我的」重設一組')); }
+      end(true);
+    };
+  });
+}
+/* ---------- 備份與匯入 ---------- */
+async function offlineReady() {
+  if (!navigator.serviceWorker?.controller) return false;
+  for (const k of await caches.keys()) if (/^travel-tickets-app-/.test(k) && await (await caches.open(k)).match('./')) return true;
+  return false;
+}
+const mb = n => n < 1e5 ? `${Math.max(0, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+async function measure() { // 一次只讀一個檔，避免整批塞進記憶體
+  let original = 0, extra = 0, own = await fileOwners(), n = 0;
+  for (const { bid } of own) for (const f of await filesOf(bid)) { const s = sizeOf(f); original += s.original; extra += s.extra; n++; }
+  let app = 0; for (const k of await caches.keys()) if (k.startsWith('travel-tickets-')) { const c = await caches.open(k); for (const r of await c.keys()) app += (await (await c.match(r)).blob()).size; }
+  return { original, extra, app, n };
+}
+const ocrState = async () => await ocrReady().catch(() => false) ? L('已下載，沒有網路也能認字') : L('還沒下載');
+async function pageSettings() {
+  const n = (await getAll('bookings')).length, last = +pref('backup') || 0;
+  const keep = await navigator.storage?.persisted?.().catch(() => false), ready = await offlineReady(), ocr = await ocrReady().catch(() => false);
+  view.innerHTML = `${top(L('備份與匯入'))}${installNote()}
+  <p class="lead">${L('備份是一個檔案，包含所有票、原檔、旅伴和護照效期。沒有加密，只傳給信任的人。')}</p>
+  <label class="btn pick"><input type="file" id="rs" accept=".zip,application/zip"><span>${L('還原備份')}</span></label><p class="err" role="alert"></p>
+  <dl class="facts wide"><div><dt>${L('上次備份')}</dt><dd>${last ? esc(fmtDate(wall(last, '').date).split('　')[0]) : L('還沒備份過')}</dd></div>
+  <div><dt>${L('離線使用')}</dt><dd id="off">${ready ? L('已準備好，沒有網路也能開') : L('還沒準備好，連網後重新打開一次')}</dd></div>
+  <div><dt>${L('截圖認字')}</dt><dd id="ocr">${ocr ? L('已下載，沒有網路也能認字') : L('還沒下載，約 8 MB')}</dd>${ocr ? '' : `<button id="getocr">${L('下載')}</button>`}</div>
+  <div><dt>${L('資料保留')}</dt><dd>${keep ? L('瀏覽器答應不自動清除') : L('空間不足時可能被清除，請留一份備份')}</dd></div>
+  <div><dt>${L('已用空間')}</dt><dd id="size">${L('計算中')}</dd></div>
+  <div><dt>${L('隱私')}</dt><dd>${L('資料只存在這支手機，不會上傳。護照號碼和信用卡號不要放進來。')}</dd></div></dl>
+  <ul class="links"><li><a href="#/import">${L('從 Claude 的回覆匯入多張票')}</a></li></ul>
+  ${backDock(`<button class="btn main" id="bk" ${n ? '' : 'disabled'}>${L('製作備份')}</button>`)}`;
+  wireBack();
+  measure().then(s => { if ($('#size')) $('#size').innerHTML = `${L`${n} 張票，${s.n} 個附件`}<br>${L`原檔 ${mb(s.original)}`}<br>${L`縮圖和條碼 ${mb(s.extra)}`}<br>${L`TripDeck 本身 ${mb(s.app)}`}`; }).catch(() => { if ($('#size')) $('#size').textContent = L('算不出來'); });
+  if ($('#getocr')) $('#getocr').onclick = async e => { e.target.disabled = true; $('#ocr').textContent = L('下載中'); try { await getOcr(); } catch { toast(L('下載沒有完成，連網後再試')); } if ($('#ocr')) $('#ocr').textContent = await ocrState(); if (e.target.isConnected) e.target.hidden = await ocrReady(); e.target.disabled = false; };
+  let made;
+  $('#bk').onclick = async e => {
+    const bt = e.currentTarget, done = () => { setPref('backup', String(Date.now())); toast(L('備份檔交出去了，確認它有存好')); };
+    if (made) { // 第二次點擊才分享，iPhone 規定分享必須緊接在點擊之後
+      if (isIOS && navigator.canShare?.({ files: [made] })) { try { await navigator.share({ files: [made] }); done(); } catch (x) { if (x.name !== 'AbortError') $('.err').textContent = L('分享失敗：') + x.message; } }
+      else { const a = document.createElement('a'), u = URL.createObjectURL(made); a.href = u; a.download = made.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 6e4); done(); }
+      return;
+    }
+    bt.disabled = true; bt.textContent = L('製作中');
+    try { made = await makeBackup(); bt.textContent = L('儲存備份檔'); } catch (x) { bt.textContent = L('製作備份'); $('.err').textContent = L('備份失敗：') + x.message; }
+    bt.disabled = false;
+  };
+  $('#rs').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (!await ask(L('還原這份備份？相同的票會換成備份裡的版本，其他票保留。'), L('還原'))) return;
+    try { const c = await restore(f); persist(); toast(`${L`已還原 ${c} 張票`}`); go('/all'); } catch (x) { $('.err').textContent = x.name === 'QuotaExceededError' ? dbError(x) : x.message; }
+  };
+}
 async function pageImport() {
-  view.innerHTML = `<h1>批次匯入</h1>${installNote()}
-  <p class="lead">複製指令貼給 Claude，附上確認信或截圖，再把回覆貼到下面。</p><button class="btn" id="cp">複製指令</button>
-  <form id="form"><label>Claude 的回覆<textarea class="mono" id="paste" rows="8" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label></form><p class="err" role="alert"></p>
-  <p class="lead">這裡只匯入文字。QR code 和 PDF 要再到每張票裡加入。</p>
-  ${dock('<div class="row"><button class="btn" id="back">返回</button><button class="btn main" id="im">匯入</button></div>')}`;
-  $('#back').onclick = () => back('#/all');
-  $('#cp').onclick = () => copy(PROMPT, '已複製指令');
+  view.innerHTML = `<h1>${L('批次匯入')}</h1>
+  <p class="lead">${L('複製指令貼給 Claude，附上確認信或截圖，再把回覆貼到下面。')}</p><button class="btn" id="cp">${L('複製指令')}</button>
+  <form id="form"><label>${L('Claude 的回覆')}<textarea class="mono" id="paste" rows="8" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label></form><p class="err" role="alert"></p>
+  <p class="lead">${L('這裡只匯入文字。QR code 和 PDF 要再到每張票裡加入。')}</p>
+  ${dock(L('<div class="row"><button class="btn" id="back">返回</button><button class="btn main" id="im">匯入</button></div>'))}`;
+  $('#back').onclick = () => back('#/settings');
+  $('#cp').onclick = () => copy(PROMPT, L('已複製指令'));
   $('#im').onclick = async () => {
     try {
       const xs = parseImport($('#paste').value), key = b => [b.title, b.date, b.time, b.code].join('\n');
       const have = new Set((await getAll('bookings')).map(key)), add = xs.filter(b => !have.has(key(b)) && have.add(key(b)));
       await write(bs => add.forEach(b => bs.put(b))); persist();
-      toast(`已匯入 ${add.length} 張${xs.length > add.length ? `，略過重複的 ${xs.length - add.length} 張` : ''}`); go('/all');
+      openTrips.clear(); toast(`${L`已匯入 ${add.length} 張${xs.length > add.length ? `${L`，略過重複的 ${xs.length - add.length} 張`}` : ''}`}`); go('/all');
     } catch (e) { $('.err').textContent = e.name === 'QuotaExceededError' ? dbError(e) : e.message; }
-  };
-}
-async function offlineReady() {
-  if (!navigator.serviceWorker?.controller) return false;
-  for (const k of await caches.keys()) if (/^tickets-v/.test(k) && await (await caches.open(k)).match('./')) return true;
-  return false;
-}
-async function pageSettings() {
-  const n = (await getAll('bookings')).length, est = await navigator.storage?.estimate?.().catch(() => null);
-  const keep = await navigator.storage?.persisted?.().catch(() => false), ready = await offlineReady();
-  view.innerHTML = `<h1>備份與設定</h1>${installNote()}
-  <p class="lead">換手機或分給旅伴，用同一個檔案。備份包含所有票和附件，沒有加密，只傳給信任的人。</p>
-  <label class="btn pick"><input type="file" id="rs" accept=".zip,application/zip"><span>還原備份</span></label><p class="err" role="alert"></p>
-  <dl class="facts"><div><dt>離線使用</dt><dd id="off">${ready ? '已準備好，沒有網路也能開' : '還沒準備好，連網後重新打開一次'}</dd></div>
-  <div><dt>資料保留</dt><dd>${keep ? '系統不會自動清除' : '手機空間不足時可能被清除，請留一份備份'}</dd></div>
-  <div><dt>已存</dt><dd>${n} 張票${est?.usage ? `，${(est.usage / 1048576).toFixed(1)} MB` : ''}</dd></div>
-  <div><dt>隱私</dt><dd>票只存在這支手機，不會上傳。護照號碼和信用卡號請放在手機的密碼管理工具。</dd></div></dl>
-  ${dock(`<div class="row"><button class="btn" id="back">返回</button><button class="btn main" id="bk" ${n ? '' : 'disabled'}>製作備份</button></div>`)}`;
-  $('#back').onclick = () => back('#/all');
-  let made;
-  $('#bk').onclick = async e => {
-    const bt = e.currentTarget;
-    if (made) { // 第二次點擊才分享，iPhone 規定分享必須緊接在點擊之後
-      if (isIOS && navigator.canShare?.({ files: [made] })) { try { await navigator.share({ files: [made] }); } catch (x) { if (x.name !== 'AbortError') $('.err').textContent = '分享失敗：' + x.message; } }
-      else { const a = document.createElement('a'), u = URL.createObjectURL(made); a.href = u; a.download = made.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 6e4); }
-      return;
-    }
-    bt.disabled = true; bt.textContent = '製作中';
-    try { made = await makeBackup(); bt.textContent = '儲存備份檔'; } catch (x) { bt.textContent = '製作備份'; $('.err').textContent = '備份失敗：' + x.message; }
-    bt.disabled = false;
-  };
-  $('#rs').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    if (!await ask('還原這份備份？相同的票會換成備份裡的版本，其他票保留。', '還原')) return;
-    try { const c = await restore(f); toast(`已還原 ${c} 張票`); go('/all'); } catch (x) { $('.err').textContent = x.name === 'QuotaExceededError' ? dbError(x) : x.message; }
   };
 }
 
 /* ---------- 路由 ---------- */
-const TABS = [['today', '今天'], ['all', '全部'], ['new', '加入']];
-let current = '', fresh = false;
+const TABS = [['today', L('現在')], ['all', L('行程')], ['add', ''], ['me', L('我的')]], BASE = ['today', 'all', 'me'], SHEETS = ['b', 'add'];
+let current = '', fresh = false, base = 'today', drawn = '';
 const onToday = () => /^#\/today|^$/.test(current);
 async function route() {
   const h = location.hash || '#/today';
-  if (dirty && h !== current) { // 手勢返回時保護未儲存的內容
+  if ((dirty || queue.length) && h !== current) { // 手勢返回時保護未儲存的內容
     history.pushState(null, '', current);
-    if (!await ask('放棄還沒儲存的修改？', '放棄')) return;
-    dirty = false; return location.replace(h);
+    if (!await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return;
+    dirty = false; queue = []; return location.replace(h);
   }
   const [, p, id, x] = h.split('/');
-  if (fresh && p === 'today') { current = h; return location.reload(); } // 新版下載好了，回到今天時換上
+  if (fresh && p === 'today') { current = h; return location.reload(); } // 換成新版
   current = h; inApp++;
   lock?.release?.().catch(() => {}); lock = null;
-  const pages = { today: () => pageToday(), all: pageAll, new: () => pageForm(), edit: () => pageForm(id), b: () => pageBooking(id), show: () => pageShow(id, x), driver: () => pageDriver(id), import: pageImport, settings: pageSettings };
-  const name = pages[p] ? p : 'today';
-  document.body.dataset.page = name;
-  $('#tabs').innerHTML = TABS.map(([k, t]) => `<a href="#/${k}" ${name === k ? 'aria-current="page"' : ''}>${t}</a>`).join('');
-  try { await pages[name](); }
-  catch (e) { view.innerHTML = `<h1>票讀不出來</h1><p class="lead">${esc(e.message)}</p>`; }
+  const pages = { today: () => pageToday(), all: pageAll, me: pageMe, new: () => pageForm(), edit: () => pageForm(id), b: () => pageBooking(id), add: pageAdd, show: () => pageShow(id, x), driver: () => pageDriver(id), import: pageImport, settings: pageSettings, trip: () => pageTrip(id), check: () => pageCheck(id), plan: () => pagePlan(id), docs: pageDocs, people: pagePeople, person: () => pagePerson(id), sos: pageSos, trash: pageTrash, prefs: pagePrefs, lock: pageLock };
+  const name = Object.hasOwn(pages, p) ? p : 'today';
+  const tabs = n => { document.body.dataset.page = n; $('#tabs').innerHTML = TABS.map(([k, t]) => k === 'add' ? `<a class="plus" href="#/add" aria-label="${L('加入一張票')}">${icon('plus')}</a>` : `<a href="#/${k}" ${n === k ? 'aria-current="page"' : ''}>${t}</a>`).join(''); };
+  try {
+    if (SHEETS.includes(name)) { // 內容用底部面板蓋在原本的頁面上
+      if (drawn !== base) { tabs(base); await pages[base](); drawn = base; }
+      const was = opened; sheet.className = ''; await pages[name]();
+      if ($('.sheet-body')) { if (was) sheet.focus({ preventScroll: true }); else openSheet(); }
+      return;
+    }
+    if (opened && name === drawn) { // 收起面板，底下的頁面還在
+      if (stale) { stale = false; const y = scrollY; shown = ''; await (name === 'today' ? pageToday(true) : pages[name]()); scrollTo(0, y); }
+      slideAway(); return;
+    }
+    closeNow(); stale = false;
+    if (BASE.includes(name)) { if (name !== base) asked = ''; base = name; }
+    tabs(name); drawn = name; view.classList.remove('seeking'); await pages[name]();
+  } catch (e) { closeNow(); view.innerHTML = `<h1>${L('票讀不出來')}</h1><p class="lead">${esc(e.message)}</p>`; }
   scrollTo(0, 0); view.focus({ preventScroll: true });
-  view.classList.remove('in'); void view.offsetWidth; view.classList.add('in');
+  view.classList.remove('in'); if (name !== 'today' && !(name === 'show' && !still.matches && $('.show'))) { void view.offsetWidth; view.classList.add('in'); }
 }
-addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+
+/* ---------- 啟動 ---------- */
+const AWAY = 5 * 6e4; let left = 0, locked = false, swap = () => {};
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') { left = Date.now(); if (hasPin()) document.body.classList.add('away'); return; }
+  if (hasPin() && !locked && Date.now() - left > AWAY) { locked = true; document.body.classList.remove('away'); await askPin(); locked = false; }
+  document.body.classList.remove('away');
   if (/^#\/(show|driver)/.test(current)) keepAwake();
-  else if (onToday()) route();
+  else if (onToday() && !locked) { swap(); route(); }
 });
-setInterval(() => { if (document.visibilityState === 'visible' && onToday()) pageToday(true).catch(() => {}); }, 20000);
-route();
+setInterval(() => { if (document.visibilityState === 'visible' && onToday() && !locked && !opened) pageToday(true).catch(() => {}); }, 20000);
+// 閒下來才做的整理：清掉過期的刪除、替舊附件補縮圖、下載認字用的檔案
+async function tidyUp() {
+  await sweep().catch(() => {});
+  if (pref('slim') !== '4') {
+    try { for (const { bid } of await fileOwners()) for (const f of await filesOf(bid)) if (!f.thumb && f.type !== PASS) { await slim(f.id); await new Promise(r => setTimeout(r, 50)); } setPref('slim', '4'); } catch { /* 下次再試 */ }
+  }
+  if (isApp && navigator.onLine && !navigator.connection?.saveData && await offlineReady()) getOcr().catch(() => {});
+}
+(async () => {
+  persist();
+  if (hasPin()) { locked = true; await askPin(); locked = false; }
+  addEventListener('hashchange', route);
+  await route();
+  setTimeout(tidyUp, 4000);
+})();
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) fresh = true; });
-  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
-    setTimeout(async () => { const el = $('#off'); if (el && await offlineReady()) el.textContent = '已準備好，沒有網路也能開'; }, 800);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; if (onToday() && !opened && !asked && !locked) location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then(async reg => {
+    // 新版裝好後，只在首頁、沒有開著東西時才換上
+    swap = () => { if (reg.waiting && navigator.serviceWorker.controller && onToday() && !opened && !dirty && !asked) reg.waiting.postMessage('go'); };
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') swap(); }); });
+    swap(); await navigator.serviceWorker.ready;
+    setTimeout(async () => { const el = $('#off'); if (el && await offlineReady()) el.textContent = L('已準備好，沒有網路也能開'); }, 800);
   }).catch(() => {});
 }
