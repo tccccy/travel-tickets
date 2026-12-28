@@ -118,8 +118,7 @@ export async function processFile(file, ocr) {
   const zip = new Uint8Array(f.data.slice(0, 2)), isZip = zip[0] === 80 && zip[1] === 75;
   if (/\.pkpass$/i.test(f.name) || type === 'application/vnd.apple.pkpass' || isZip) {
     const p = await readPass(f.data);
-    f.type = PASS; f.words = p.text || ''; f.qr = p.codes.map(c => c.data); f.codes = p.codes.map(c => ({ wide: c.wide, page: 0 })); f.hint = p.hint;
-    if (!f.qr.length) throw new Error(L('這張 Wallet 票券沒有條碼，改用截圖'));
+    f.type = PASS; f.words = p.text || ''; f.hint = p.hint;
     return f;
   }
   if (type === 'application/pdf') {
@@ -171,7 +170,7 @@ function url(key, data, type = 'image/png') {
   return urls.get(key);
 }
 // 每個附件展開成可出示的畫面：官方原檔在前；從原檔裁出來放大的條碼在後
-// Wallet 票券沒有可以顯示的官方票面，條碼是照內容重畫的（made），要用錢包打開才是官方那張
+// Wallet 票券裡只有條碼內容、沒有圖，這裡不重畫，一律用錢包打開官方那張。舊版存過的重畫條碼也不再顯示
 export const PASS = 'application/vnd.apple.pkpass';
 export function slides(files) {
   const full = [], code = [];
@@ -179,9 +178,9 @@ export function slides(files) {
     const page = f.codes?.[0]?.page ?? 0;
     if (f.type === 'application/pdf') f.pages.forEach((d, i) => full.push({ key: `${f.id}p${i}`, src: d ? url(`${f.id}p${i}`, d) : '', load: d ? null : async () => url(`${f.id}p${i}`, await renderPage(f, i)), thumb: (f.qr.length ? i === page : i === 0) ? thumb(f) : '', name: `${L`${f.name} 第 ${i + 1} 頁`}`, main: f.qr.length ? i === page : i === 0 }));
     else if (f.type !== PASS) full.push({ src: url(f.id, f.data, f.type), thumb: thumb(f), name: f.name, main: true });
-    f.qr.forEach((d, i) => code.push({ code: true, made: f.type === PASS, wide: f.codes?.[i]?.wide ?? f.wide, src: url(`${f.id}q${i}`, d), thumb: url(`${f.id}q${i}`, d), name: f.name }));
+    if (f.type !== PASS) f.qr.forEach((d, i) => code.push({ code: true, wide: f.codes?.[i]?.wide ?? f.wide, src: url(`${f.id}q${i}`, d), thumb: url(`${f.id}q${i}`, d), name: f.name }));
   }
   return [...full, ...code];
 }
-export const thumb = f => f.thumb ? url(f.id + 't', f.thumb, 'image/jpeg') : f.type === PASS ? url(f.id + 'q0', f.qr[0]) : f.type === 'application/pdf' ? (f.pages.find(Boolean) ? url(`${f.id}p${f.pages.findIndex(Boolean)}`, f.pages.find(Boolean)) : '') : url(f.id, f.data, f.type);
+export const thumb = f => f.thumb ? url(f.id + 't', f.thumb, 'image/jpeg') : f.type === PASS ? '' : f.type === 'application/pdf' ? (f.pages.find(Boolean) ? url(`${f.id}p${f.pages.findIndex(Boolean)}`, f.pages.find(Boolean)) : '') : url(f.id, f.data, f.type);
 export function forgetUrls() { urls.forEach(u => URL.revokeObjectURL(u)); urls.clear(); }

@@ -49,7 +49,9 @@ Cloudflare Pages
 - `data.js`：欄位、時區、下一張票的判斷、資料庫、批次匯入
 - `files.js`：圖片、PDF、Wallet 票券，找條碼，做縮圖
 - `ocr.js`、`ocr/`：離線認字，中文和英文
-- 用 AI 整理：`data.js` 的 `prompt` 是指令，`compare` 比對新舊，`ownerOf` 用訂單號把憑證放進對的票
+- `sources.js`：訂票平台的寫法、官網、會不會更新 QR code
+- `intake.js`：貼上 AI 結果，檢查欄位，用「平台＋訂單號」找重複
+- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`
 - `read.js`：從文字讀出日期、時間、訂單號
 - `trips.js`：分行程、分天、衝突、行事曆檔
 - `remind.js`：首頁提醒條
@@ -64,3 +66,46 @@ Cloudflare Pages
 - `lib/`：pdf.js、jsQR、fflate、bwip-js、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
 
 這個 repo 是公開的，不要把真實訂單、護照或 QR code 放進來。
+
+## AI 匯入格式（schema_version 1）
+
+時間寫當地時間加時差。沒有的欄位填 null。下面是假資料。
+
+```json
+{
+ "schema_version": 1,
+ "bookings": [
+  {
+   "platform": "Klook",
+   "type": "ticket",
+   "booking_code": "KLK0000001",
+   "title": "大皇宮門票",
+   "start": "2027-02-05T09:30+07:00",
+   "end": null,
+   "timezone": "Asia/Bangkok",
+   "end_timezone": null,
+   "city": "曼谷",
+   "address_local": "",
+   "address_en": "1 Example Road, Bangkok",
+   "companions": [
+    "SAMPLE TEST"
+   ],
+   "party": "2 位成人",
+   "cancel_by": "2027-02-03T23:59+07:00",
+   "phone": "+66 2 000 0001",
+   "notes": "九點十分在入口集合",
+   "service": null,
+   "coach": null,
+   "seat": null,
+   "terminal": null,
+   "gate": null,
+   "dropoff": null,
+   "price": null,
+   "currency": null,
+   "official_url": "https://www.klook.com/",
+   "id_required": false,
+   "live_qr": false
+  }
+ ]
+}
+```

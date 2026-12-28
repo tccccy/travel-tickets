@@ -79,8 +79,8 @@ export function conflicts(xs) {
 export function gaps(xs, files, now = Date.now()) {
   const has = new Set(files.map(f => f.bid)), out = [];
   for (const b of xs.filter(b => finishOf(b) > now && !b.used)) {
-    if (!has.has(b.id)) out.push([b, L('還沒有憑證')]);
-    if (b.online) out.push([b, L('憑證要連網才能出示')]);
+    if (!has.has(b.id)) out.push([b, L('還沒附上原始票券')]);
+    if (b.online) out.push([b, L('QR code 會更新，到場請開官方 App')]);
     if (['hotel', 'car', 'rental'].includes(b.type) && !b.address && !b.addressLocal) out.push([b, L('還沒有地址')]);
     if (!b.tz) out.push([b, L('還沒選時區')]);
     if (!b.time && ['flight', 'car', 'rental', 'train', 'event'].includes(b.type)) out.push([b, L('還沒有時間')]);
