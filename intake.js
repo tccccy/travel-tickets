@@ -1,22 +1,22 @@
 /* 貼上 AI 整理的結果。貼進來的東西只當資料：不執行、不當網頁，逐欄檢查，讀不到的留空並記下來。
    格式見 FORMAT；舊的平鋪寫法（date、time 分開）也收 */
 import { L, zh } from './i18n.js';
-import { TYPES, uid, normalize, validDate, validTime, validZone, startOf, wall } from './data.js';
+import { TYPES, todayIn, uid, normalize, validDate, validTime, validZone, startOf, wall } from './data.js';
 import { place } from './places.js';
 import { sourceOf } from './sources.js';
 
 export const FORMAT = 1;
 const SAMPLE = { schema_version: FORMAT, bookings: [{
-  platform: 'Klook', type: 'ticket', booking_code: 'KLK0000001', title: '大皇宮門票',
-  start: '2027-02-05T09:30+07:00', end: null, timezone: 'Asia/Bangkok', end_timezone: null, city: '曼谷',
-  address_local: '', address_en: '1 Example Road, Bangkok', companions: ['SAMPLE TEST'], party: '2 位成人',
-  cancel_by: '2027-02-03T23:59+07:00', phone: '+66 2 000 0001', notes: '九點十分在入口集合',
+  platform: 'Klook', type: 'ticket', booking_code: 'KLK0000001', title: zh ? '大皇宮門票' : 'Grand Palace ticket',
+  start: '2027-02-05T09:30+07:00', end: null, timezone: 'Asia/Bangkok', end_timezone: null, city: zh ? '曼谷' : 'Bangkok',
+  address_local: '', address_en: '1 Example Road, Bangkok', companions: ['SAMPLE TEST'], party: zh ? '2 位成人' : '2 adults',
+  cancel_by: '2027-02-03T23:59+07:00', phone: '+66 2 000 0001', notes: zh ? '九點十分在入口集合' : 'Meet at the entrance at 9:10',
   service: null, coach: null, seat: null, terminal: null, gate: null, dropoff: null, price: null, currency: null,
   official_url: 'https://www.klook.com/', id_required: false, live_qr: false }] };
 export const sample = JSON.stringify(SAMPLE, null, 1);
 // 給 AI 的說明：Muse、Claude Duet 或其他 AI 都用同一份
-export const prompt = (where = '') => zh ? `請整理我的旅行訂單。
-目的地和日期：${where || '（請填）'}
+export const prompt = (where = '') => zh ? `請整理我的旅行訂單，直接開始，不用先問我。
+要找的：${where || `全部還沒出發的旅行（今天是 ${todayIn('')}，只要今天以後的）`}
 
 怎麼找
 如果你能讀我的信箱，請找這段時間的機票、飯店、交通、門票、活動確認信，包括 Klook、KKday、Trip.com、Agoda、Booking.com 這類平台寄來的。不能讀信箱，就讀我附上的信或截圖。
@@ -37,8 +37,8 @@ id_required：信裡寫要看護照或身分證才填 true。live_qr：信裡寫
 信裡沒有的填 null，不要猜。不要包含護照號碼和信用卡號。
 
 範例（假資料）
-${sample}` : `Please organise my travel bookings.
-Destination and dates: ${where || '(fill in)'}
+${sample}` : `Please organise my travel bookings. Start right away, no need to ask first.
+What to find: ${where || `all upcoming trips (today is ${todayIn('')}, future bookings only)`}
 
 How to find them
 If you can read my mailbox, find the flight, hotel, transport, ticket and activity confirmations for this period, including ones from Klook, KKday, Trip.com, Agoda or Booking.com. If not, read the emails or screenshots I attach.

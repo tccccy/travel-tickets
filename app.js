@@ -186,6 +186,7 @@ async function pageToday(soft) {
   if (soft && (asked || document.activeElement?.id === 'q')) return;
   const list = await getAll('bookings'), defs = await getAll('trips'), now = Date.now(), b = pickNext(list, now), trips = groupTrips(list, defs, now);
   let h = list.length ? seek() : '';
+  if (pref('ai')) h += `<div class="back-ai"><b>${L('AI 整理好了嗎？')}</b><small>${L('先在 AI 的 App 裡複製它的整段回覆。')}</small><button class="btn main" data-ai="paste">${L('貼上 AI 的回覆')}</button><button class="plain" data-ai="drop">${L('先不用')}</button></div>`;
   h += bar(await todo(list, trips));
   if (!b) {
     h += `<div class="stack"><div class="stub blank"><div class="stub-main">${art('case')}<div class="date">${list.length ? L('都用完了') : L('第一張票')}</div><p>${list.length ? L('這趟的票都收在「行程」裡，想翻的時候再翻。') : L('從一張截圖開始。飯店、機票、包車的憑證放進來，沒有網路也打得開。')}</p></div><div class="stub-code"><a class="btn main" href="#/add">${list.length ? L('加入下一張票') : L('加入第一張票')}</a>${list.length ? '' : `<a class="plain" href="#/settings">${L('換了手機？從備份還原')}</a><a class="plain" href="#/help">${L('使用教學')}</a>`}</div></div></div>${installNote()}`;
@@ -201,6 +202,7 @@ async function pageToday(soft) {
   }
   if (soft && h === shown) return;
   shown = h; view.innerHTML = h; wireSeek();
+  $$('[data-ai]').forEach(x => x.onclick = () => { if (x.dataset.ai === 'paste') return pasteAI(); setPref('ai', ''); pageToday(); });
   if ($('[data-wallet]')) $('[data-wallet]').onclick = e => { e.preventDefault(); if (passNow) openPass(passNow); };
   const d = $('.bar'); if (d) d.ontoggle = () => { barOpen = d.open; };
   $$('[data-done]').forEach(x => x.onclick = async () => {
@@ -252,8 +254,9 @@ function tripBody(t, files) {
     return `<section data-day="${t.id}|${d.date}">${cross ? `<p class="land">${esc(L(d.country))}</p>` : ''}<h3 class="day"><span>${L`第${han(d.n)}天${d.city ? `　${esc(L(d.city))}` : ''}`}</span><small>${esc(fmtDate(d.date).replace('　', ' '))}</small></h3><ul class="pile">${d.items.map(b => row(b, files)).join('')}</ul>${zs.length ? `<p class="zone">${esc(L`${zs.length > 1 ? L('都是當地時間') : `${L`${zs[0]}時間`}`}`)}</p>` : ''}</section>`;
   }).join('');
   return `${warn.map(c => `<div class="warn"><p>${esc(c.text)}</p><button data-ok="${esc(c.key)}">${L('我知道，不用再提醒')}</button></div>`).join('')}
+  <a class="plain tripedit" href="#/trip/${t.id}">${L('編輯或刪除這趟')}</a>
   <details class="fold" data-more="${t.id}" ${moreOpen.has(t.id) ? 'open' : ''}><summary>${L('更多')}${miss ? `<small>${L`${miss} 項還沒備齊`}</small>` : ''}</summary>
-  <ul class="links">${t.over ? '' : `<li><a href="#/check/${t.id}">${L('行前檢查')}${miss ? `<small>${L`${miss} 項`}</small>` : ''}</a></li>`}<li><a href="#/plan/${t.id}">${L('一頁行程，傳給家人')}</a></li>${t.over ? '' : `<li><button data-cal="${t.id}">${L('整趟加到行事曆')}</button></li>`}<li><a href="#/trip/${t.id}">${L('編輯行程')}</a></li></ul>
+  <ul class="links">${t.over ? '' : `<li><a href="#/check/${t.id}">${L('行前檢查')}${miss ? `<small>${L`${miss} 項`}</small>` : ''}</a></li>`}<li><a href="#/plan/${t.id}">${L('一頁行程，傳給家人')}</a></li>${t.over ? '' : `<li><button data-cal="${t.id}">${L('整趟加到行事曆')}</button></li>`}</ul>
   ${kinds.length > 1 ? `<div class="kinds"><button data-t="${t.id}" data-f="" aria-pressed="${!k}">${L('全部')}</button>${kinds.map(([x, v]) => `<button data-t="${t.id}" data-f="${x}" aria-pressed="${k === x}">${v}</button>`).join('')}</div>` : ''}</details>
   ${days || L('<p class="lead">這趟還沒有票。日期落在這段期間的票，會自動排進來。</p>')}`;
 }
@@ -302,7 +305,7 @@ async function pageTrip(id) {
   <form novalidate id="form" class="slip"><div class="slip-main whole"><label>${L('名稱')}<input name="name" value="${esc(isNew ? '' : t.name)}" placeholder="${L('春節，曼谷和華欣')}" autocomplete="off"></label><p class="err" id="e-name" role="alert"></p>
   <div class="two even"><label>${L('出發')}<input type="date" name="start" value="${esc(t && t.start < '9999' ? t.start : '')}"></label><label>${L('回家')}<input type="date" name="end" value="${esc(t && t.start < '9999' ? t.end : '')}"></label></div><p class="err" id="e-when" role="alert"></p>
   <label>${L('會去的城市')}<textarea name="cities" placeholder="${L('巴塞隆納、慕尼黑、布拉格')}">${esc((t?.cities || []).map(c => L(c)).join(L('、')))}</textarea></label></div></form>
-  ${def ? `<ul class="links"><li><button id="del">${L('刪除這趟行程，票會留著')}</button></li></ul>` : ''}
+  ${isNew ? '' : `<h2 class="sec">${L('刪除')}</h2><ul class="links">${t.items.length ? `<li><button id="delall">${L`整趟刪除，連同 ${t.items.length} 張票`}</button></li>` : ''}${def ? `<li><button id="del">${t.items.length ? L('只刪除行程，票留著') : L('刪除這趟行程')}</button></li>` : ''}</ul>`}
   ${dock(L('<div class="row"><button class="btn" id="back">取消</button><button class="btn main" id="save" form="form">儲存</button></div>'))}`;
   const f = $('#form'); f.oninput = () => { dirty = true; };
   $('#back').onclick = async () => { if (dirty && !await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; back('#/all'); };
@@ -317,6 +320,16 @@ async function pageTrip(id) {
       await write((bs, fs, ts) => { ts.put(n); all.filter(b => mine.some(x => x.id === b.id)).forEach(b => bs.put({ ...b, trip: n.id })); });
       dirty = false; openTrips.set(n.id, true); toast(L('排好了')); if (location.hash.startsWith('#/trip')) location.replace('#/all');
     } catch (x) { toast(dbError(x)); }
+  };
+  if ($('#delall')) $('#delall').onclick = async () => {
+    const ids = t.items.map(b => b.id), kept = def && (await getAll('trips')).find(x => x.id === def.id);
+    if (!await ask(`${L`刪除「${t.name}」和裡面的 ${ids.length} 張票？票會放進「我的」的「最近刪除」，${KEEP_DAYS} 天內可以找回來。`}`, L('整趟刪除'))) return;
+    try {
+      for (const i of ids) await removeBooking(i);
+      if (kept) await write((bs, fs, ts) => ts.delete(kept.id));
+      dirty = false; location.replace('#/all');
+      toast(`${L`已刪除，${KEEP_DAYS} 天內可以找回來`}`, async () => { try { if (kept) await write((bs, fs, ts) => ts.put(kept)); for (const i of ids) await bringBack(i); route(); } catch (e) { toast(dbError(e)); } });
+    } catch (e) { toast(dbError(e)); }
   };
   if ($('#del')) $('#del').onclick = async () => {
     if (!await ask(`${L`刪除「${t.name}」這趟行程？裡面的票會留著，改依日期自動分組。`}`, L('刪除行程'))) return;
@@ -386,11 +399,7 @@ async function pageBooking(id) {
   ${official(b) ? `<div class="row site">${official(b)}</div>` : ''}
   ${ss.length ? '' : pass ? `<p class="lead">${L('官方票面在 Apple 錢包裡。想在這裡直接看，加一張錢包的截圖。')}</p>` : L('<p class="lead">還沒附上原始票券。出發前把截圖或 PDF 加進來。</p>')}
   ${mapQ ? `<div class="addr"><small>${L('地址')}</small><p class="${local ? 'loc' : ''}">${esc(local || addr)}</p>${local && addr ? `<p>${esc(addr)}</p>` : ''}<div class="row"><a class="btn" href="#/driver/${id}">${L('給司機看')}</a><button class="btn" id="nav">${L('導航')}</button></div><div class="row maps" id="maps" hidden><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&amp;destination=${encodeURIComponent(mapQ)}">${L('Google 地圖')}</a><a class="btn" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${encodeURIComponent(mapQ)}">${L('Apple 地圖')}</a></div></div>` : ''}
-  <div class="folds">
-  ${files.length ? `<details class="fold"><summary>${L('附件')}<small>${L`${files.length} 個`}</small></summary><div class="thumbs">${ss.map((s, i) => s.thumb && !s.code ? `<button class="pic" data-i="${i}" aria-label="${L`出示 ${esc(s.name)}`}"><img src="${s.thumb}" alt=""></button>` : '').join('')}</div><ul class="links">${files.map((f, i) => `<li><button data-file="${i}">${f.type === PASS ? L('用錢包打開官方票面') : `${L`打開原始檔　${esc(f.name)}`}`}</button></li>`).join('')}</ul></details>` : ''}
-  <details class="fold"><summary>${L('旅伴')}<small>${who.length ? esc(who.map(p => p.name).join(L('、'))) : L('還沒選')}</small></summary>${people.length ? `<div class="ppl">${people.map(p => `<label class="check"><input type="checkbox" data-p="${p.id}" ${b.people.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</div>` : `<ul class="links"><li><a href="#/person/new">${L('加一位旅伴')}</a></li></ul>`}</details>
-  <details class="fold"><summary>${L('行事曆和分享')}</summary><ul class="links"><li><button id="cal">${L('加到行事曆，含提醒')}</button></li><li><button id="sum">${L('傳文字摘要')}</button></li>${files.length ? `<li><button id="raw">${L('傳原票，對方可以拿去用')}</button></li>` : ''}</ul></details>
-  <details class="fold" id="info"><summary>${L('更多資訊')}</summary><dl class="facts">
+  <h2 class="sec">${L('票的資料')}</h2><dl class="facts" id="info">
   ${(FIELDS[b.type] || []).map(([k, n]) => f(n, k === 'addressEnd' ? esc(b[k]) : b[k] && m(b[k]))).join('')}
   ${f(hotel ? L('入住') : b.type === 'rental' ? L('取車') : L('時間'), when(b.date, b.time))}
   ${f(hotel ? L('退房') : b.type === 'rental' ? L('還車') : ['flight', 'train'].includes(b.type) ? L('抵達') : L('結束'), b.endDate ? when(b.endDate, b.endTime) : a ? `${m(clock(a.time))}${plus(a.plus)}` : b.endTime ? m(clock(b.endTime)) : '')}
@@ -403,8 +412,10 @@ async function pageBooking(id) {
   ${f(L('金額'), b.price && m(money(b)))}
   ${f(L('訂票平台'), esc(b.source && L(b.source)))}
   ${f(L('備註'), esc(b.note))}</dl>
-  <ul class="links"><li><a href="#/edit/${id}">${L('編輯')}</a></li>${b.type === 'flight' && b.service ? `<li><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(b.service + ' flight status')}">${L`查 ${esc(b.service)} 登機門和延誤（需要網路）`}</a></li>` : ''}<li><button id="used">${b.used ? L('改回還沒用') : `${L`標記為${usedWord(b)}`}`}</button></li><li><button id="del">${L('刪除這張票')}</button></li></ul></details></div></div>
-  ${dock(`<div class="row"><button class="btn" id="back">${L('收起')}</button>${ss.length ? `<a class="btn main" href="#/show/${id}">${L('出示原本的票')}</a>` : pass ? `<button class="btn main" id="wallet">${L('用錢包打開')}</button>` : `<a class="btn main" href="#/edit/${id}">${L('加入憑證')}</a>`}</div>`)}`;
+  <h2 class="sec">${L('同行旅伴')}</h2>${people.length ? `<div class="ppl box">${people.map(p => `<label class="check"><input type="checkbox" data-p="${p.id}" ${b.people.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}</div>` : `<ul class="links"><li><a href="#/person/new">${L('加一位旅伴')}</a></li></ul>`}
+  ${files.length ? `<h2 class="sec">${L('原始檔')}</h2><div class="thumbs">${ss.map((s, i) => s.thumb && !s.code ? `<button class="pic" data-i="${i}" aria-label="${L`出示 ${esc(s.name)}`}"><img src="${s.thumb}" alt=""></button>` : '').join('')}</div><ul class="links">${files.map((f, i) => `<li><button data-file="${i}">${f.type === PASS ? L('用錢包打開官方票面') : `${L`打開原始檔　${esc(f.name)}`}`}</button></li>`).join('')}</ul>` : ''}
+  <h2 class="sec">${L('可以做的事')}</h2><ul class="links"><li><a href="#/edit/${id}">${L('修改這張票')}</a></li><li><button id="cal">${L('加到行事曆，含提醒')}</button></li><li><button id="sum">${L('傳文字摘要')}</button></li>${files.length ? `<li><button id="raw">${L('傳原票，對方可以拿去用')}</button></li>` : ''}${b.type === 'flight' && b.service ? `<li><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent(b.service + ' flight status')}">${L`查 ${esc(b.service)} 登機門和延誤（需要網路）`}</a></li>` : ''}<li><button id="used">${b.used ? L('改回還沒用') : `${L`標記為${usedWord(b)}`}`}</button></li><li><button id="del">${L('刪除這張票')}</button></li></ul></div>
+  ${dock(`<div class="row"><button class="btn" id="back">${L('收起')}</button>${ss.length ? `<a class="btn main" href="#/show/${id}">${L('出示原本的票')}</a>` : pass ? `<button class="btn main" id="wallet">${L('用錢包打開')}</button>` : `<a class="btn main" href="#/edit/${id}">${L('加入原始票券')}</a>`}</div>`)}`;
   $('#back', sheet).onclick = closeSheet;
   dragToClose();
   $$('[data-copy]', sheet).forEach(x => x.onclick = () => copy(x.dataset.copy));
@@ -412,11 +423,11 @@ async function pageBooking(id) {
   $$('[data-file]', sheet).forEach(x => x.onclick = () => { const f = files[+x.dataset.file]; f.type === PASS ? openPass(f) : hand(original(f)); });
   if ($('#wallet', sheet)) $('#wallet', sheet).onclick = () => openPass(pass);
   if ($('#nav')) $('#nav').onclick = e => { $('#maps').hidden = false; e.currentTarget.hidden = true; };
-  $$('[data-p]', sheet).forEach(x => x.onchange = async () => { try { const ids = $$('[data-p]', sheet).filter(y => y.checked).map(y => y.dataset.p); await write(bs => bs.put({ ...b, people: ids, updated: Date.now() })); b.people = ids; $('summary small', x.closest('details')).textContent = people.filter(p => ids.includes(p.id)).map(p => p.name).join(L('、')) || L('還沒選'); } catch (e) { toast(dbError(e)); } });
+  $$('[data-p]', sheet).forEach(x => x.onchange = async () => { try { const ids = $$('[data-p]', sheet).filter(y => y.checked).map(y => y.dataset.p); await write(bs => bs.put({ ...b, people: ids, updated: Date.now() })); b.people = ids; } catch (e) { toast(dbError(e)); } });
   $('#cal').onclick = () => { const c = calendar([b], { link: link() }); if (!c.n) return toast(L('這張票已經用過了')); hand(ics(c, b.title)); toast(L('匯入後打開一筆，看提醒有沒有跟著進去')); };
   $('#sum').onclick = () => say(b);
   if ($('#raw')) $('#raw').onclick = () => handAll(files.map(original));
-  $('#used').onclick = async () => { try { await markUsed(id, !b.used); const y = $('.sheet-body').scrollTop; await pageBooking(id); $('#info').open = true; $('.sheet-body').scrollTop = y; stale = true; } catch (e) { toast(dbError(e)); } };
+  $('#used').onclick = async () => { try { await markUsed(id, !b.used); const y = $('.sheet-body').scrollTop; await pageBooking(id); $('.sheet-body').scrollTop = y; stale = true; } catch (e) { toast(dbError(e)); } };
   $('#del').onclick = async () => {
     try {
       await removeBooking(id); const undo = async () => { try { await bringBack(id); stale = false; if (base === 'all') landed = [id]; shown = ''; await route(); } catch (e) { toast(dbError(e)); } };
@@ -578,11 +589,11 @@ async function pageAdd() {
   const say = (k, name, sub) => `${icon(k)}<span><b>${name}</b><small>${sub}</small></span>`;
   sheet.className = 'low';
   sheet.innerHTML = `<div class="grip"><i></i></div><div class="sheet-body"><h1>${L('加入一張票')}</h1>
-  <label class="way first"><input type="file" id="w-file" multiple>${say('ticket', L('選擇票券'), L('截圖、PDF、Wallet 票券，可多選'))}</label>
+  <label class="way first"><input type="file" id="w-file" multiple>${say('ticket', L('選擇票券'), L('手機裡有截圖、PDF 或 Wallet 票券'))}</label>
   ${isIOS ? `<p class="way-tip">${L('截圖選「照片圖庫」，PDF 和 Wallet 票券選「選擇檔案」。')}</p>` : ''}
-  <button class="way" id="w-paste">${say('paste', L('貼上文字'), L('AI 整理的結果或訂票信，截圖也行'))}</button>
-  <a class="way" href="#/import" id="w-ai">${say('mail', L('用 AI 整理'), L('讓 Muse 或 Claude Duet 找訂票信'))}</a>
-  <a class="way" href="#/new" id="w-hand">${say('pen', L('自己填'), L('沒有檔案，先記名稱和時間'))}</a>
+  <a class="way" href="#/import" id="w-ai">${say('mail', L('用 AI 找訂單'), L('訂單在信箱裡，讓 Muse 或 Claude Duet 去找'))}</a>
+  <button class="way" id="w-paste">${say('paste', L('貼上文字'), L('已經複製了 AI 的回覆或訂票信'))}</button>
+  <a class="way" href="#/new" id="w-hand">${say('pen', L('自己填'), L('手邊什麼都沒有，先記名稱和日期'))}</a>
   <p class="lead">${L('先給你核對，按儲存才會收進來。')}</p></div>${dock(`<button class="btn" id="back">${L('取消')}</button>`)}`;
   dragToClose(); $('#back', sheet).onclick = closeSheet;
   $('#w-file').onchange = e => { const fl = [...e.target.files]; if (!fl.length) return; dropped.push(...fl); location.replace('#/new'); };
@@ -774,7 +785,7 @@ async function pageMe() {
   view.innerHTML = `<h1 class="big-h">${L('我的')}</h1>
   <a class="sos" href="#/sos"><b>${L('緊急資訊')}</b><small>${L('當地報警和救護、駐外館處、旅平險')}</small></a>
   <h2 class="sec">${L('旅行文件')}</h2><ul class="links">${it('docs', L('護照與簽證'), me?.expiry ? `${L`效期到 ${esc(fmtDate(me.expiry).split('　')[0])}`}` : L('還沒填'))}${it('people', L('同行旅伴'), pals.length ? `${L`${pals.length} 位`}` : '')}</ul>
-  <h2 class="sec">${L('資料')}</h2><ul class="links">${it('import', L('給 AI 的說明文字'), L('可複製'))}${it('settings', L('備份與匯入'), ago < 0 ? L('還沒備份過') : ago ? `${L`上次是 ${ago} 天前`}` : L('今天備份過'))}${it('trash', L('最近刪除'), trash.length ? `${L`${trash.length} 張`}` : '')}</ul>
+  <h2 class="sec">${L('資料')}</h2><ul class="links">${it('import', L('用 AI 找訂單'), L('Muse、Claude Duet'))}${it('settings', L('備份與匯入'), ago < 0 ? L('還沒備份過') : ago ? `${L`上次是 ${ago} 天前`}` : L('今天備份過'))}${it('trash', L('最近刪除'), trash.length ? `${L`${trash.length} 張`}` : '')}</ul>
   <h2 class="sec">${L('設定')}</h2><ul class="links">${it('lock', L('密碼鎖'), hasPin() ? L('開啟') : L('關閉'))}${it('prefs', L('語言與時間格式'))}${it('help', L('使用教學'))}</ul>${installNote()}`;
 }
 const flag = p => { if (!p.expiry) return ''; const t = todayIn(''); return p.expiry < t ? L('已經過期') : dayDiff(t, p.expiry) < 184 ? L('不到六個月') : ''; };
@@ -961,31 +972,53 @@ async function pageSettings() {
    這兩頁顯示貼進來的內容時只用 textContent 和 value，不用 innerHTML */
 const el = (tag, o = {}, ...kids) => { const e = document.createElement(tag), { text, on, data, ...p } = o; if (text != null) e.textContent = text; Object.assign(e, p); for (const [k, v] of Object.entries(data || {})) e.dataset[k] = v; for (const [k, f] of Object.entries(on || {})) e.addEventListener(k, f); e.append(...kids.flat().filter(Boolean)); return e; };
 const looksAI = t => { try { return readAI(t).items.length > 0; } catch { return false; } };
+// 首頁、＋、第二步共用：讀剪貼簿，讀不到就留一個格子自己貼
+async function pasteAI() {
+  const p = await readClip();
+  if (!p || !p.text) { pasteFail = true; pasteWhy = p ? L('剪貼簿裡是圖片。要複製 AI 回覆的文字。') : ''; setPref('ai', '1'); } else pasted = p;
+  if (current === '#/import') pageImport(); else go('/import');
+}
+let pasteWhy = '';
 async function pageImport() {
-  const t = (await load()).find(t => !t.over && t.start < '9999'), where = t ? `${t.name}，${t.start} – ${t.end}` : '', said = pasted?.text || ''; pasted = null;
-  const words = () => prompt($('#where').value.trim());
-  view.replaceChildren(el('h1', { text: L('用 AI 整理訂單') }), el('p', { className: 'lead', text: L('讓手機上的 AI 助理（Muse、Claude Duet）去信箱找訂單，整理好再貼回來。') }),
-    el('form', { on: { submit: e => e.preventDefault() } }, el('label', { text: L('目的地和日期') }, el('input', { id: 'where', value: where, placeholder: L('曼谷，二月四日到八日'), autocomplete: 'off' }))),
-    el('ol', { className: 'ways' },
-      el('li', {}, el('p', { text: L('把說明傳給 AI。先在它的 App 裡連好 Gmail，它才找得到信。') }), navigator.share && el('button', { className: 'btn main', id: 'sh', text: L('傳給 AI App') }), el('button', { className: 'btn', id: 'cp', text: L('複製說明') }),
-        el('details', { className: 'fold raw', on: { toggle: e => { $('pre', e.target).textContent = words(); } } }, el('summary', { text: L('看說明內容') }), el('pre'))),
-      el('li', {}, el('p', { text: L('複製它的整段回覆，回來這裡貼上。') }), el('button', { className: 'btn', id: 'pa', text: L('貼上文字') }),
-        el('details', { className: 'fold', id: 'byhand', open: pasteFail }, el('summary', { text: L('按了沒反應，自己貼在這裡') }), el('textarea', { id: 'paste', rows: 6, value: said, spellcheck: false, ariaLabel: L('AI 整理的結果') }), el('button', { className: 'btn', id: 'im', text: L('讀這段文字') })))),
-    el('p', { className: 'err', role: 'alert' }),
+  const said = pasted?.text || ''; pasted = null;
+  if (said || pref('ai') || pasteFail) return pageBack(said);
+  const trips = (await load()).filter(t => !t.over && t.start < '9999').slice(0, 4), span = t => `${fmtDate(t.start).split('　')[0]}${t.end && t.end !== t.start ? ` – ${fmtDate(t.end).split('　')[0]}` : ''}`;
+  const picks = [{ k: 'all', t: L('全部還沒出發的旅行'), s: L('最省事，什麼都不用填'), w: '' }, ...trips.map((t, i) => ({ k: 't' + i, t: t.name, s: span(t), w: `${t.name}，${t.start} – ${t.end}` })), { k: 'own', t: L('指定地點和日期') }];
+  let at = 'all'; const own = el('input', { id: 'place', placeholder: L('例如：義大利'), autocomplete: 'off', ariaLabel: L('目的地') }), a = el('input', { type: 'date', id: 'from' }), z = el('input', { type: 'date', id: 'to' });
+  const words = () => prompt(at === 'own' ? [own.value.trim(), [a.value, z.value].filter(Boolean).join(' – ')].filter(Boolean).join('，') : picks.find(p => p.k === at).w);
+  const box = el('form', { className: 'ownbox', hidden: true, on: { submit: e => e.preventDefault(), input: () => paint() } }, el('label', { text: L('要去哪裡') }, own), el('div', { className: 'two even' }, el('label', { text: L('哪天出發') }, a), el('label', { text: L('哪天回來') }, z)));
+  const list = el('div', { className: 'picks', role: 'radiogroup', ariaLabel: L('要找哪些訂單') }, picks.map(p => el('button', { type: 'button', data: { k: p.k }, on: { click: () => { at = p.k; paint(); if (at === 'own') own.focus(); } } }, el('span', {}, el('b', { text: p.t }), p.s && el('small', { text: p.s })))));
+  const send = el('button', { className: 'btn main', id: navigator.share ? 'sh' : 'cp', text: navigator.share ? L('傳給 AI App') : L('複製給 AI') }), alt = navigator.share && el('button', { className: 'plain', type: 'button', id: 'cp', text: L('清單裡沒有？改用複製') });
+  const paint = () => {
+    list.querySelectorAll('button').forEach(b => { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(b.dataset.k === at)); }); box.hidden = at !== 'own';
+    const off = at === 'own' && !own.value.trim(); send.disabled = off; if (alt) alt.disabled = off; if ($('pre', view)) $('pre', view).textContent = words();
+  };
+  const next = () => { setPref('ai', '1'); pageImport(); };
+  const cp = async () => { await copy(words(), L('複製好了，去 AI 的 App 貼上送出')); next(); };
+  if (alt) alt.onclick = cp;
+  send.onclick = navigator.share ? async () => { try { await navigator.share({ text: words() }); next(); } catch (e) { if (e.name !== 'AbortError') cp(); } } : cp;
+  view.replaceChildren(el('p', { className: 'step', text: L('第一步，共兩步') }), el('h1', { text: L('要找哪些訂單？') }), list, box,
+    el('p', { className: 'lead', text: L('按下面的按鈕，選 Muse 或 Claude Duet，送出就好。它們的 App 要先連好 Gmail。') }), ...(alt ? [alt] : []),
+    el('details', { className: 'fold raw' }, el('summary', { text: L('看會傳出去的內容') }), el('pre')),
     el('p', { className: 'note', text: L('用 AI 整理時，訂單內容會經過那家 AI 服務。TripDeck 本身不會上傳，資料仍然只存在這支手機裡。') }),
-    el('p', { className: 'lead', text: L('AI 只帶回文字。QR code 要用官方憑證：把 PDF 或截圖一次全選進「選擇票券」，會照訂單號放進對的票。') }),
-    el('div', { className: 'dock' }, el('button', { className: 'btn', id: 'back', text: L('返回') })));
-  pasteFail = false; $('.err').setAttribute('role', 'alert');
-  $('#back').onclick = () => back('#/today');
-  if ($('#sh')) $('#sh').onclick = async () => { try { await navigator.share({ text: words() }); } catch (e) { if (e.name !== 'AbortError') copy(words(), L('傳不出去，已改成複製說明')); } };
-  $('#cp').onclick = () => copy(words(), L('已複製說明'));
+    el('div', { className: 'dock' }, el('div', { className: 'row' }, el('button', { className: 'btn', id: 'back', text: L('返回'), on: { click: () => back('#/today') } }), send)));
+  paint(); scrollTo(0, 0);
+}
+function pageBack(said) {
   const read = async text => {
     const { items, broken } = readAI(text);
     if (items.length) return review(matchOld(items, await getAll('bookings')), broken);
-    $('.err').textContent = L('這段文字裡沒有找到訂單。確認複製的是 AI 的整段回覆。'); $('.err').scrollIntoView({ block: 'center' });
+    $('.err').textContent = L('這段文字裡沒有找到訂單。回到 AI 的 App，複製它的整段回覆，再貼一次。'); $('#byhand').open = true;
   };
-  $('#pa').onclick = async () => { const p = await readClip(); if (!p) { $('#byhand').open = true; return; } if (p.text) read(p.text); else $('.err').textContent = L('剪貼簿裡是圖片。這裡要貼文字。'); };
-  $('#im').onclick = () => read($('#paste').value);
+  view.replaceChildren(el('p', { className: 'step', text: L('第二步，共兩步') }), el('h1', { text: L('把 AI 的回覆貼回來') }),
+    el('ol', { className: 'ways' }, el('li', {}, el('p', { text: L('打開 AI 的 App，等它回覆完。') })), el('li', {}, el('p', { text: L('複製它的整段回覆。') })), el('li', {}, el('p', { text: L('回到這裡，按「貼上 AI 的回覆」。') }))),
+    el('p', { className: 'err', text: pasteWhy }),
+    el('details', { className: 'fold', id: 'byhand', open: pasteFail || !!said }, el('summary', { text: L('按了沒反應，自己貼在這裡') }), el('textarea', { id: 'paste', rows: 6, value: said, spellcheck: false, ariaLabel: L('AI 的回覆') }), el('button', { className: 'btn', id: 'im', text: L('讀這段文字') })),
+    el('button', { className: 'plain', id: 'again', text: L('重新傳一次給 AI') }),
+    el('div', { className: 'dock' }, el('div', { className: 'row' }, el('button', { className: 'btn', id: 'back', text: L('返回') }), el('button', { className: 'btn main', id: 'pa', text: L('貼上 AI 的回覆') }))));
+  pasteFail = false; pasteWhy = ''; $('.err').setAttribute('role', 'alert'); scrollTo(0, 0);
+  $('#back').onclick = () => back('#/today'); $('#again').onclick = () => { setPref('ai', ''); pageImport(); };
+  $('#pa').onclick = pasteAI; $('#im').onclick = () => read($('#paste').value);
   if (said) read(said);
 }
 let pasteFail = false;
@@ -998,7 +1031,7 @@ function review(xs, broken) {
     const sad = xs.find(x => (x.pick === 'new' || x.pick === 'update') && (!x.b.title || !validDate(x.b.date)));
     if (sad) { sad.box.open = true; sad.box.scrollIntoView({ block: 'start' }); $('.err').textContent = L('名稱和日期要填，才存得進去。'); return; }
     $('#ok').disabled = true;
-    try { await write(bs => put.forEach(b => bs.put(b))); persist(); dirty = false; openTrips.clear(); landed.push(...put.map(b => b.id)); toast(`${L`存好 ${put.length} 張`}`); location.replace('#/all'); } catch (e) { tell(); $('.err').textContent = dbError(e); }
+    try { await write(bs => put.forEach(b => bs.put(b))); persist(); dirty = false; setPref('ai', ''); openTrips.clear(); landed.push(...put.map(b => b.id)); toast(`${L`存好 ${put.length} 張`}`); location.replace('#/all'); } catch (e) { tell(); $('.err').textContent = dbError(e); }
   };
   const tell = () => {
     const wait = xs.filter(x => !x.pick).length, n = xs.filter(x => x.pick === 'new' || x.pick === 'update').length;
@@ -1008,9 +1041,9 @@ function review(xs, broken) {
     x.same = !!x.old && !changes(x.b, x.old).length; x.pick = !x.old ? 'new' : x.same ? 'skip' : '';
     const head = el('b'), line = el('small'), lack = el('small', { className: 'miss' }), diff = el('small'), acts = el('div', { className: 'pickone' });
     const paint = () => {
-      const b = x.b, gone = lacks(b); head.textContent = b.title || L('沒有名稱');
+      const b = x.b, gone = lacks(b), core = gone.filter(k => ['title', 'date', 'time', 'code'].includes(k)); head.textContent = b.title || L('沒有名稱');
       line.textContent = [TYPES[b.type], b.date && fmtDate(b.date).split('　')[0], b.time && clock(b.time), b.code].filter(Boolean).join(GAP);
-      lack.textContent = gone.length ? `${L`沒抓到：${gone.map(nameOf).join(L('、'))}`}` : ''; lack.hidden = !gone.length || x.same;
+      lack.textContent = core.length ? `${L`沒抓到：${core.map(nameOf).join(L('、'))}`}` : ''; lack.hidden = !core.length || x.same; box.classList.toggle('out', x.pick === 'skip' && !x.same);
       const d = x.old ? changes(b, x.old) : []; diff.textContent = !x.old ? '' : d.length ? `${L('手機裡已經有這張。不一樣的：')}${d.map(k => `${nameOf(ASK.find(a => a[0] === k)?.[1] || { online: 'QR code 會更新', idcheck: '要核對證件', price: '金額', cur: '幣別' }[k])} ${readable(k, x.old[k])} → ${readable(k, b[k])}`).join(L('、'))}` : L('手機裡已經有這張，內容一樣。'); diff.hidden = !x.old;
       for (const w of box.querySelectorAll('label[data-k]')) { const k = w.dataset.k; w.classList.toggle('lacking', k === 'address' || k === 'addressLocal' ? gone.includes('address') : gone.includes(k)); w.hidden = !!ONLY[k] && !ONLY[k].includes(b.type); }
       acts.querySelectorAll('button').forEach(a => a.setAttribute('aria-pressed', String(a.dataset.v === x.pick)));
@@ -1026,14 +1059,14 @@ function review(xs, broken) {
     const box = el('details', { className: 'one' }, el('summary', {}, el('span', {}, head, line, lack, diff)), x.warn.map(w => el('p', { className: 'lead', text: w })), el('form', { className: 'asks2', on: { submit: e => e.preventDefault() } }, ASK.map(field)));
     x.box = box;
     const opt = (v, t) => el('button', { type: 'button', text: t, data: { v }, on: { click: () => { x.pick = v; paint(); tell(); } } });
-    if (!x.same) acts.append(...(x.old ? [opt('update', L('更新')), opt('skip', L('略過'))] : [opt('new', L('存入')), opt('skip', L('略過'))]));
+    if (!x.same) acts.append(...(x.old ? [opt('update', L('更新')), opt('skip', L('略過'))] : [el('button', { type: 'button', className: 'plain', on: { click: e => { x.pick = x.pick === 'new' ? 'skip' : 'new'; e.currentTarget.textContent = x.pick === 'new' ? L('不要這張') : L('加回來'); paint(); tell(); } }, text: L('不要這張') })]));
     paint(); return el('li', {}, box, acts);
   };
-  view.replaceChildren(el('h1', { text: `${L`讀到 ${xs.length} 張票`}` }), el('p', { className: 'lead', text: L('AI 可能看錯。點開每一張對照確認信，都可以改。') }),
+  view.replaceChildren(el('h1', { text: `${L`讀到 ${xs.length} 張票`}` }), el('p', { className: 'lead', text: L('對照一下日期和時間。點一張可以打開修改。') }),
     ...[broken && el('p', { className: 'note', text: L('這段文字有缺漏，只讀出看得懂的部分。票的數量也核對一下。') })].filter(Boolean), el('ul', { className: 'found' }, xs.map(card)),
     el('p', { className: 'err' }), el('p', { className: 'lead', text: L('存好後，再把官方的 PDF 或截圖加進每張票。') }),
-    el('div', { className: 'dock' }, el('div', { className: 'row' }, el('button', { className: 'btn', id: 'back', text: L('重新貼上') }), el('button', { className: 'btn main', id: 'ok' }))));
-  $('.err').setAttribute('role', 'alert'); $('#ok').onclick = done; $('#back').onclick = async () => { if (dirty && !await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; pageImport(); }; tell(); scrollTo(0, 0);
+    el('div', { className: 'dock' }, el('div', { className: 'row' }, el('button', { className: 'btn', id: 'back', text: L('不存了') }), el('button', { className: 'btn main', id: 'ok' }))));
+  $('.err').setAttribute('role', 'alert'); $('#ok').onclick = done; $('#back').onclick = async () => { if (dirty && !await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; go('/today'); }; tell(); scrollTo(0, 0);
 }
 
 /* ---------- 路由 ---------- */
