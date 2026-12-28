@@ -301,8 +301,10 @@ fieldset.ppl{margin:22px 0 0;padding:0;border:0}legend{padding:0;color:var(--sof
 .raw{border:0}.raw pre{margin:0 0 8px;font:14px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--soft);max-height:220px;overflow:auto}
 
 /* 新增 */
-.way{position:relative;display:block;padding:15px 0;border-bottom:1px solid var(--line);text-decoration:none;cursor:pointer}
-.way b{display:block;font-size:19px}.way:focus-within{outline:2px solid var(--ink);outline-offset:3px}
+.way{position:relative;display:flex;gap:16px;align-items:center;width:100%;padding:17px 18px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.way b,.way small{display:block}.way b{font-size:19px}.way .ico{width:24px;height:24px}
+.way.first{margin-top:16px;padding:22px 18px;border:0;border-radius:var(--r);background:var(--accent);color:var(--on-accent);box-shadow:0 1px 1px var(--sh1),0 6px 12px -4px var(--sh2)}
+.way.first small{color:inherit}.way-tip{margin:14px 0 6px;color:var(--soft);font-size:15px}.way:focus-within{outline:2px solid var(--ink);outline-offset:3px}
 .low h1{margin:6px 0 4px}
 
 /* 我的 */

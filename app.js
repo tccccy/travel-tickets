@@ -551,16 +551,19 @@ async function readClip() {
   } catch (e) { toast(e.name === 'NotAllowedError' ? L('沒有取得貼上的權限，改用選擇檔案') : L('這裡不能讀剪貼簿，改用選擇檔案')); }
   return null;
 }
-/* ＋：四種方式，選一個就開始 */
+/* ＋：檔案只有一個入口（截圖、PDF、Wallet 都自動判斷），另外是貼上和自己填。
+   選檔不設 accept：iPhone 才會同時給照片圖庫和檔案，.pkpass 也不會變成不能選 */
 async function pageAdd() {
-  const pick = (id, name, sub, accept) => `<label class="way"><input type="file" id="${id}" multiple ${accept ? `accept="${accept}"` : ''}><b>${name}</b><small>${sub}</small></label>`;
+  const say = (k, name, sub) => `${icon(k)}<span><b>${name}</b><small>${sub}</small></span>`;
   sheet.className = 'low';
   sheet.innerHTML = `<div class="grip"><i></i></div><div class="sheet-body"><h1>${L('加入一張票')}</h1>
-  ${pick('w-pic', L('截圖'), L('從相簿選，認出日期和訂單號'), 'image/*')}${pick('w-pdf', 'PDF', L('信箱裡的電子票，可以一次選好幾個'), 'application/pdf,.pdf')}${pick('w-pass', L('Wallet 票券'), L('航空和火車寄來的 .pkpass 檔'), '')}
-  <a class="way" href="#/new" id="w-hand"><b>${L('手動輸入')}</b><small>${L('只要名稱、日期和時間')}</small></a>
-  <p class="lead">${L('讀到的內容會先給你核對，按下儲存才會收進來。')}</p></div>${dock(`<div class="row"><button class="btn" id="back">${L('取消')}</button><button class="btn" id="w-paste">${L('貼上剛複製的')}</button></div>`)}`;
+  <label class="way first"><input type="file" id="w-file" multiple>${say('ticket', L('選擇票券'), L('截圖、PDF、Wallet 票券，可多選'))}</label>
+  ${isIOS ? `<p class="way-tip">${L('截圖選「照片圖庫」，PDF 和 Wallet 票券選「選擇檔案」。')}</p>` : ''}
+  <button class="way" id="w-paste">${say('paste', L('貼上'), L('剛複製的截圖或訂票信'))}</button>
+  <a class="way" href="#/new" id="w-hand">${say('pen', L('自己填'), L('沒有檔案，先記名稱和時間'))}</a>
+  <p class="lead">${L('先給你核對，按儲存才會收進來。')}</p></div>${dock(`<button class="btn" id="back">${L('取消')}</button>`)}`;
   dragToClose(); $('#back', sheet).onclick = closeSheet;
-  $$('.way input', sheet).forEach(x => x.onchange = () => { const fl = [...x.files]; if (!fl.length) return; dropped.push(...fl); location.replace('#/new'); });
+  $('#w-file').onchange = e => { const fl = [...e.target.files]; if (!fl.length) return; dropped.push(...fl); location.replace('#/new'); };
   $('#w-hand').onclick = e => { e.preventDefault(); location.replace('#/new'); };
   $('#w-paste').onclick = async () => { const p = await readClip(); if (!p) return; pasted = p; pasteNext = true; location.replace('#/new'); };
 }

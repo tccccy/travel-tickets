@@ -14,6 +14,8 @@ const D = {
   undo: '<path d="M8.500 5 4 9.500 8.500 14M4 9.500h10a5 5 0 0 1 0 10H9"/>',
   phone: '<path d="M7 3h10v18H7zM10.500 18h3"/>',
   offline: '<path d="M4 4l16 16M8.500 8.800A9 9 0 0 0 4 11.500M12 7.500a11 11 0 0 1 8 4M9.500 13a5.500 5.500 0 0 0-2.500 1.500M12 18.500h.010"/>',
+  paste: '<path d="M9 5H6v15.500h12V5h-3M9 3.500h6v3H9zM9 11.500h6M9 15.500h4"/>',
+  pen: '<path d="M4 20l1-4L16.500 4.500l3 3L8 19zM14 7l3 3"/>',
   plus: '<path d="M12 5v14M5 12h14"/>'
 };
 export const icon = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${D[k] || D.other}</svg>`;
