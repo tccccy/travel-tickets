@@ -3,7 +3,8 @@ import { TYPES, TEXT, ZONES, PROMPT, KEEP_DAYS, uid, zoneName, zoneOffset, phone
 import { processFile, slides, slim, sizeOf, thumb, MAX_PAGES, PASS } from './files.js';
 import { L, zh, locale, clock, h12, pref, setPref, GAP } from './i18n.js';
 import { makeBackup, restore, cleanPerson } from './backup.js';
-import { animate } from './lib/motion.js';
+import { art, bones } from './art.js';
+import { steps, scene, topics } from './guide.js';
 import { groupTrips, conflicts, gaps, calendar, arrival, route as cities, cityOf } from './trips.js';
 import { place, citiesIn, CITY } from './places.js';
 import { guess } from './read.js';
@@ -80,12 +81,37 @@ const zoneNote = b => { const a = arrival(b), z = zoneName(b.tz); return !z ? L(
 /* ---------- 動態：200–300ms、ease-out，不彈跳 ---------- */
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const EASE = [.22, .8, .3, 1];
-function move(el, to, duration = .28, delay = 0) {
-  if (!el || still.matches) return Promise.resolve();
-  return animate(el, to, { duration, delay, ease: EASE }).finished?.catch(() => {}) || Promise.resolve();
+const RISE = [.2, 1.06, .32, 1]; // 面板專用，尾端帶一點點回彈
+// 只動 transform 和 opacity。減少動態效果時，位移、縮放、翻面全部拿掉，只留淡入淡出
+function move(el, to, duration = .28, delay = 0, ease = EASE) {
+  if (!el?.animate) return Promise.resolve();
+  const pair = v => Array.isArray(v) ? v : [null, v], unit = v => typeof v === 'number' ? v + 'px' : v, part = { x: v => `translateX(${unit(v)})`, y: v => `translateY(${unit(v)})`, scale: v => `scale(${v})`, rotate: v => `rotate(${v}deg)`, flip: v => `perspective(1400px) rotateY(${v}deg)` };
+  const keys = Object.keys(to).filter(k => part[k]), frames = [{}, {}], css = getComputedStyle(el);
+  if (keys.length && !still.matches) [0, 1].forEach(i => { frames[i].transform = keys.every(k => pair(to[k])[i] == null) ? css.transform : keys.map(k => part[k](pair(to[k])[i])).join(' '); });
+  if (to.opacity != null) [0, 1].forEach(i => { frames[i].opacity = pair(to.opacity)[i] ?? css.opacity; });
+  if (!Object.keys(frames[1]).length) return Promise.resolve();
+  const an = el.animate(frames, { duration: duration * 1000, delay: still.matches ? 0 : delay * 1000, easing: `cubic-bezier(${ease})`, fill: 'both' });
+  return an.finished.then(() => { // 停在最後一格，再把動畫本身放掉
+    const end = frames[1], home = keys.every(k => { const v = pair(to[k])[1]; return k === 'scale' ? v === 1 : v === 0 || v === '0%'; });
+    if (end.transform) el.style.transform = home ? '' : end.transform; if (end.opacity != null) el.style.opacity = +end.opacity === 1 ? '' : end.opacity;
+    an.cancel();
+  }).catch(() => {});
 }
-let from = null; // 點下去的那張 QR 在哪裡，出示時從那裡放大
-addEventListener('click', e => { const im = e.target.closest?.('[data-zoom]')?.querySelector('img'); from = im ? im.getBoundingClientRect() : null; }, true);
+// 重畫前後各量一次位置，讓留下來的卡片滑到新位置（只動 transform）
+const places = () => new Map($$('.pile li[data-id], .trips section, .trip', view).map(e => [e.dataset.id || e.dataset.day || '', e.getBoundingClientRect().top + scrollY]).filter(([k]) => k));
+function settle(old) {
+  if (still.matches) return;
+  for (const e of $$('.pile li[data-id], .trips section, .trip', view)) { const k = e.dataset.id || e.dataset.day, was = old.get(k); if (was == null || e.parentElement.closest('[data-moved]')) continue; const d = was - (e.getBoundingClientRect().top + scrollY); if (Math.abs(d) > 1 && Math.abs(d) < 900) { e.dataset.moved = ''; move(e, { y: [d, 0] }, .28); } }
+  $$('[data-moved]', view).forEach(e => delete e.dataset.moved);
+}
+let from = null;
+let tap = null, turnOver = null; // tap：點下去的那張卡；turnOver：等一下要翻面的票
+addEventListener('click', e => {
+  const a = e.target.closest?.('a,button'), im = a?.matches('[data-zoom]') ? $('img', a) : null; from = im ? im.getBoundingClientRect() : null;
+  tap = a?.matches('.card,.stub-main') ? { el: a, href: a.getAttribute('href') } : null;
+  turnOver = null; const side = a && (a.matches('.stub-code') || (sheet.contains(a) && /^#\/show/.test(a.getAttribute('href') || a.dataset.show || ''))) ? a.closest('.stub') || $('.stub', sheet) : null;
+  if (side) { const r = side.getBoundingClientRect(); if (r.bottom > 60 && r.top < innerHeight - 60) turnOver = { html: side.outerHTML, r }; }
+}, true);
 
 /* ---------- 票根 ---------- */
 const stayingNow = (b, now) => !!b.endDate && startOf(b) <= now && wall(now, b.tz).date !== b.date;
@@ -125,7 +151,7 @@ function wireSeek() {
     if (!all) { const names = new Map((await getAll('people')).map(p => [p.id, p.name])), own = new Set((await fileOwners()).map(f => f.bid)); all = (await getAll('bookings')).map(b => ({ b, h: haystack(b, names), tight: plain([b.code, b.service, b.phone].join('\n')).replace(/[ -]/g, ''), own: own.has(b.id) })); }
     if (my !== turn) return;
     const now = Date.now(), hit = all.filter(x => words.every(w => x.h.includes(w) || x.tight.includes(w.replace(/-/g, '')))).sort((x, y) => isDone(x.b, now) - isDone(y.b, now) || (isDone(x.b, now) ? byStart(y.b, x.b) : byStart(x.b, y.b)));
-    out.innerHTML = hit.length ? `<ul class="hits">${hit.slice(0, 60).map(({ b, own }) => `<li class="${isDone(b, now) ? 'done' : ''}"><a href="#/b/${b.id}">${icon(b.type)}<span><b>${esc(b.title)}</b><small>${esc(fmtDate(b.date).replace('　', ' '))}${b.time ? ' ' + esc(clock(b.time)) : ''}</small>${b.code ? `<small class="mono">${esc(b.code)}</small>` : ''}</span></a>${own ? `<a class="open" href="#/show/${b.id}">${L('原票')}</a>` : ''}</li>`).join('')}</ul>` : `<p class="lead">${L`找不到「${esc(asked.trim())}」。試試訂單號的一部分，或飯店英文名。`}</p>`;
+    out.innerHTML = hit.length ? `<ul class="hits">${hit.slice(0, 60).map(({ b, own }) => `<li class="${isDone(b, now) ? 'done' : ''}"><a href="#/b/${b.id}">${icon(b.type)}<span><b>${esc(b.title)}</b><small>${esc(fmtDate(b.date).replace('　', ' '))}${b.time ? ' ' + esc(clock(b.time)) : ''}</small>${b.code ? `<small class="mono">${esc(b.code)}</small>` : ''}</span></a>${own ? `<a class="open" href="#/show/${b.id}">${L('原票')}</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">${art('find')}<p>${L`找不到「${esc(asked.trim())}」。試試訂單號的一部分，或飯店英文名。`}</p></div>`;
   };
   q.oninput = run; q.onsearch = run; q.onkeydown = e => { if (e.key === 'Enter') q.blur(); };
   if (asked) run(); else view.classList.remove('seeking');
@@ -148,7 +174,7 @@ async function pageToday(soft) {
   let h = list.length ? seek() : '';
   h += bar(await todo(list, trips));
   if (!b) {
-    h += `<div class="stack"><div class="stub blank"><div class="stub-main"><div class="date">${list.length ? L('都用完了') : L('第一張票')}</div><p>${list.length ? L('這趟的票都收在「行程」裡，想翻的時候再翻。') : L('從一張截圖開始。飯店、機票、包車的憑證放進來，沒有網路也打得開。')}</p></div><div class="stub-code"><a class="btn main" href="#/add">${list.length ? L('加入下一張票') : L('加入第一張票')}</a></div></div></div>${installNote()}`;
+    h += `<div class="stack"><div class="stub blank"><div class="stub-main">${art('case')}<div class="date">${list.length ? L('都用完了') : L('第一張票')}</div><p>${list.length ? L('這趟的票都收在「行程」裡，想翻的時候再翻。') : L('從一張截圖開始。飯店、機票、包車的憑證放進來，沒有網路也打得開。')}</p></div><div class="stub-code"><a class="btn main" href="#/add">${list.length ? L('加入下一張票') : L('加入第一張票')}</a>${list.length ? '' : `<a class="plain" href="#/settings">${L('換了手機？從備份還原')}</a><a class="plain" href="#/help">${L('使用教學')}</a>`}</div></div></div>${installNote()}`;
   } else {
     const fs = await filesOf(b.id), ss = slides(fs), first = ss.find(s => s.main) || ss[0];
     const day = wall(now, b.tz).date, later = list.filter(x => x.id !== b.id && !x.used && !isDone(x, now) && startOf(x) > now && wall(startOf(x), x.tz).date === (startOf(b) > now ? b.date : wall(now, x.tz).date)).sort(byStart);
@@ -174,7 +200,8 @@ async function pageToday(soft) {
 }
 function enter() {
   const stub = $('.stub', view), stack = $('.stack', view);
-  if (!stub || still.matches) { torn = ''; return; }
+  if (!stub) { torn = ''; return; }
+  if (still.matches) { torn = ''; move(stub, { opacity: [0, 1] }, .2); return; }
   if (torn) { // 用過的票沿著撕線分開，下一張接上來
     const old = document.createElement('div'); old.className = 'torn'; old.inert = true; old.innerHTML = torn; torn = '';
     stack.append(old);
@@ -182,7 +209,7 @@ function enter() {
     move($('.stub-main', old), { y: [0, -36], opacity: [1, 0] }, .3, .1);
     setTimeout(() => old.remove(), 460);
     move(stub, { y: [26, 0], opacity: [0, 1] }, .3, .22);
-  } else move(stub, { y: [22, 0], opacity: [0, 1] }, .3);
+  } else move(stub, { y: [8, 0], opacity: [0, 1] }, .24);
 }
 
 /* ---------- 行程 ---------- */
@@ -197,7 +224,7 @@ function row(b) {
   const sub = a && ['flight', 'train'].includes(b.type) ? `${L`${far}${clock(a.time)} 抵達${a.zone && a.zone !== z ? `${L`，${a.zone}時間`}` : ''}`}`
     : b.endDate && b.endDate !== b.date ? `${L`到${fmtDate(b.endDate).split('　')[0]}`}` : a ? `${L`到${far}${clock(a.time)}`}` : (b.address || '').split('\n')[0];
   const line = [b.used ? usedWord(b) : '', sub || flags(b)[0]].filter(Boolean).join(GAP);
-  return `<li><a class="card ${tone(b)}${isDone(b) ? ' done' : ''}" href="#/b/${b.id}">${icon(b.type)}<span class="mono">${esc(clock(b.time)) || L('全天')}</span><span><b>${esc(b.title)}</b>${line ? `<small>${esc(line)}</small>` : ''}</span></a></li>`;
+  return `<li data-id="${b.id}"><a class="card ${tone(b)}${isDone(b) ? ' done' : ''}" href="#/b/${b.id}">${icon(b.type)}<span class="mono">${esc(clock(b.time)) || L('全天')}</span><span><b>${esc(b.title)}</b>${line ? `<small>${esc(line)}</small>` : ''}</span></a></li>`;
 }
 function tripBody(t, files) {
   const kinds = Object.entries(TYPES).filter(([k]) => t.items.some(b => b.type === k)), k = kinds.some(([x]) => x === kindOf.get(t.id)) ? kindOf.get(t.id) : '';
@@ -206,7 +233,7 @@ function tripBody(t, files) {
   const days = t.days.map(d => ({ ...d, items: d.items.filter(b => !k || b.type === k) })).filter(d => d.items.length).map(d => {
     const cross = t.countries.length > 1 && d.country && d.country !== land; if (d.country) land = d.country;
     const zs = [...new Set(d.items.map(b => zoneName(b.tz)).filter(Boolean))];
-    return `<section>${cross ? `<p class="land">${esc(L(d.country))}</p>` : ''}<h3 class="day"><span>${L`第${han(d.n)}天${d.city ? `　${esc(L(d.city))}` : ''}`}</span><small>${esc(fmtDate(d.date).replace('　', ' '))}</small></h3><ul class="pile">${d.items.map(row).join('')}</ul>${zs.length ? `<p class="zone">${esc(L`${zs.length > 1 ? L('都是當地時間') : `${L`${zs[0]}時間`}`}`)}</p>` : ''}</section>`;
+    return `<section data-day="${t.id}|${d.date}">${cross ? `<p class="land">${esc(L(d.country))}</p>` : ''}<h3 class="day"><span>${L`第${han(d.n)}天${d.city ? `　${esc(L(d.city))}` : ''}`}</span><small>${esc(fmtDate(d.date).replace('　', ' '))}</small></h3><ul class="pile">${d.items.map(row).join('')}</ul>${zs.length ? `<p class="zone">${esc(L`${zs.length > 1 ? L('都是當地時間') : `${L`${zs[0]}時間`}`}`)}</p>` : ''}</section>`;
   }).join('');
   return `${warn.map(c => `<div class="warn"><p>${esc(c.text)}</p><button data-ok="${esc(c.key)}">${L('我知道，不用再提醒')}</button></div>`).join('')}
   <details class="fold" data-more="${t.id}" ${moreOpen.has(t.id) ? 'open' : ''}><summary>${L('更多')}${miss ? `<small>${L`${miss} 項還沒備齊`}</small>` : ''}</summary>
@@ -215,16 +242,22 @@ function tripBody(t, files) {
   ${days || L('<p class="lead">這趟還沒有票。日期落在這段期間的票，會自動排進來。</p>')}`;
 }
 async function load() { return groupTrips(await getAll('bookings'), await getAll('trips')); }
+let landed = []; // 剛存好的票，等一下從上方落進疊裡
 async function pageAll() {
   const trips = await load(), files = await fileOwners(), now = trips.filter(t => !t.over), past = trips.filter(t => t.over).reverse();
-  const one = (t, open) => `<details class="trip" data-id="${t.id}" ${openTrips.get(t.id) ?? open ? 'open' : ''}><summary><h2>${esc(t.name)}</h2><small>${esc(tripMeta(t))}</small></summary>${tripBody(t, files)}</details>`;
-  view.innerHTML = `<h1 class="sr">${L('行程')}</h1>${trips.length ? seek() : ''}<div class="trips">${now.map((t, i) => one(t, i === 0)).join('')}
-  ${trips.length ? '' : L('<p class="lead">票夾還空著。訂好的第一晚，可以先放進來。</p>')}
+  for (const t of trips) if (t.items.some(b => landed.includes(b.id))) { openTrips.set(t.id, true); if (t.over) openTrips.set('past', true); }
+  const one = (t, open) => `<details class="trip" data-day="${t.id}" data-id="${t.id}" ${openTrips.get(t.id) ?? open ? 'open' : ''}><summary><h2>${esc(t.name)}</h2><small>${esc(tripMeta(t))}</small></summary>${tripBody(t, files)}</details>`;
+  view.innerHTML = `<h1 class="big-h">${L('行程')}</h1>${trips.length ? seek() : ''}<div class="trips">${now.map((t, i) => one(t, i === 0)).join('')}
+  ${trips.length ? '' : `<div class="empty">${art('case')}<p>${L('票夾還空著。訂好的第一晚，可以先放進來。')}</p></div>`}
   ${past.length ? `<details class="past" ${openTrips.get('past') ? 'open' : ''} data-id="past"><summary><h2>${L('收起來的旅程')}</h2><small>${L`${past.length} 趟`}</small></summary>${past.map(t => one(t, false)).join('')}</details>` : ''}
   <ul class="links"><li><a href="#/trip/new">${L('先排一趟新的行程')}</a></li></ul></div>`;
   wireSeek();
   $$('details[data-id]', view).forEach(d => d.addEventListener('toggle', () => openTrips.set(d.dataset.id, d.open)));
   $$('details[data-more]', view).forEach(d => d.addEventListener('toggle', e => { e.stopPropagation(); d.open ? moreOpen.add(d.dataset.more) : moreOpen.delete(d.dataset.more); }));
+  if (landed.length) {
+    const xs = landed.map(id => $(`.pile li[data-id="${id}"]`)).filter(Boolean); landed = [];
+    if (xs[0]) requestAnimationFrame(() => { const y = xs[0].getBoundingClientRect().top + scrollY; if (y > innerHeight * .6) scrollTo(0, y - innerHeight * .38); xs.forEach((e, i) => move(e, { y: [-90, 0], opacity: [0, 1] }, .35, .06 + i * .07, [.2, .9, .25, 1])); });
+  }
   const again = async () => { const y = scrollY; await pageAll(); scrollTo(0, y); };
   $$('[data-f]').forEach(b => b.onclick = () => { kindOf.set(b.dataset.t, b.dataset.f); again(); });
   $$('[data-ok]').forEach(b => b.onclick = () => { ignore(b.dataset.ok); again(); });
@@ -365,7 +398,13 @@ async function pageBooking(id) {
   if ($('#raw')) $('#raw').onclick = () => handAll(files.map(original));
   $('#used').onclick = async () => { try { await markUsed(id, !b.used); const y = $('.sheet-body').scrollTop; await pageBooking(id); $('#info').open = true; $('.sheet-body').scrollTop = y; stale = true; } catch (e) { toast(dbError(e)); } };
   $('#del').onclick = async () => {
-    try { await removeBooking(id); stale = true; closeSheet(); toast(`${L`已刪除，${KEEP_DAYS} 天內可以找回來`}`, async () => { try { await bringBack(id); stale = false; await route(); } catch (e) { toast(dbError(e)); } }); } catch (e) { toast(L('刪除失敗：') + e.message); }
+    try {
+      await removeBooking(id); const undo = async () => { try { await bringBack(id); stale = false; if (base === 'all') landed = [id]; shown = ''; await route(); } catch (e) { toast(dbError(e)); } };
+      if (drawn === 'all') { // 卡片往左滑出，其他卡片補上空位
+        leaving = id; closeSheet();
+      } else { stale = true; closeSheet(); }
+      toast(`${L`已刪除，${KEEP_DAYS} 天內可以找回來`}`, undo);
+    } catch (e) { toast(L('刪除失敗：') + e.message); }
   };
 }
 const original = f => new File([f.data], f.type === PASS && !/\.pkpass$/i.test(f.name) ? f.name + '.pkpass' : f.name, { type: f.type });
@@ -386,23 +425,38 @@ function missing() {
 }
 
 /* ---------- 底部面板 ---------- */
-let opened = false, stale = false;
+let opened = false, stale = false, leaving = '';
+async function leave(id) {
+  const e = $(`.pile li[data-id="${id}"]`), y = scrollY; if (e && !asked) await move(e, { x: [0, '-115%'], opacity: [1, 0] }, .24, .06);
+  const old = places(); await pageAll(); scrollTo(0, y); settle(old);
+}
 const closeSheet = () => back('#/' + base);
-async function openSheet() {
+const under = on => { document.body.classList.toggle('under', on); document.body.classList.toggle('locked', on); if (on) view.style.transformOrigin = `50% ${scrollY + innerHeight / 2}px`; };
+async function openSheet(morph = false) {
   if (opened) return;
-  opened = true; $('#shade').hidden = sheet.hidden = false; document.body.classList.add('locked');
+  opened = true; $('#shade').hidden = sheet.hidden = false; sheet.style.opacity = $('#shade').style.opacity = ''; under(true);
   view.inert = $('#tabs').inert = true;
   sheet.focus({ preventScroll: true });
-  move($('#shade'), { opacity: [0, 1] }, .24); await move(sheet, { y: ['100%', '0%'] }, .3);
+  if (morph) return; // 卡片從原位長大，由 View Transition 處理
+  move($('#shade'), { opacity: [0, 1] }, .24); await move(sheet, still.matches ? { opacity: [0, 1] } : { y: ['100%', '0%'] }, .34, 0, RISE);
+}
+// 點票卡：卡片從原位放大成詳情裡的那張票；瀏覽器不支援時走一般的滑出
+async function grow(src, draw) {
+  const name = (el, v) => { if (el) el.style.viewTransitionName = v; };
+  name(src, 'ticket'); document.documentElement.classList.add('growing');
+  const vt = document.startViewTransition(async () => { name(src, ''); await draw(); if ($('.sheet-body')) { openSheet(true); name(sheet, 'sheet'); name($('.stub', sheet), 'ticket'); } });
+  vt.ready.catch(() => {});
+  await vt.updateCallbackDone.catch(() => {}); await vt.finished.catch(() => {});
+  name(sheet, ''); name($('.stub', sheet), ''); document.documentElement.classList.remove('growing');
 }
 function closeNow() {
-  opened = false; $('#shade').hidden = sheet.hidden = true; sheet.innerHTML = ''; sheet.className = ''; sheet.style.transform = ''; document.body.classList.remove('locked');
+  opened = false; $('#shade').hidden = sheet.hidden = true; sheet.innerHTML = ''; sheet.className = ''; sheet.style.transform = sheet.style.opacity = ''; under(false);
   view.inert = $('#tabs').inert = false;
 }
 async function slideAway() {
   if (!opened) return;
-  opened = false; view.inert = $('#tabs').inert = false; document.body.classList.remove('locked');
-  move($('#shade'), { opacity: 0 }, .22); await move(sheet, { y: '100%' }, .24);
+  opened = false; view.inert = $('#tabs').inert = false; under(false);
+  move($('#shade'), { opacity: 0 }, .22); await move(sheet, still.matches ? { opacity: 0 } : { y: '100%' }, .24);
   if (!opened) closeNow();
 }
 function dragToClose() { // 抓住上緣往下拉就收起
@@ -413,7 +467,7 @@ function dragToClose() { // 抓住上緣往下拉就收起
     z.onpointerup = z.onpointercancel = e => {
       if (!on) return; on = false;
       if (dy > 120 || (dy > 24 && dy / (e.timeStamp - t0) > .5)) closeSheet();
-      else if (dy) { $('#shade').style.opacity = ''; if (still.matches) sheet.style.transform = ''; else move(sheet, { y: [dy, 0] }, .2); }
+      else if (dy) { $('#shade').style.opacity = ''; if (still.matches) sheet.style.transform = ''; else move(sheet, { y: [dy, 0] }, .3, 0, [.2, 1.25, .4, 1]); }
     };
   });
 }
@@ -456,12 +510,15 @@ async function pageShow(id, at) {
     } catch (e) { toast(dbError(e)); }
   };
   keepAwake();
-  const im = $$('.slide img')[start];
-  if (from && im?.src && !still.matches) {
-    const f = from; await im.decode().catch(() => {});
-    const t = im.getBoundingClientRect(), side = Math.min(t.width, t.height), k = Math.min(1, Math.min(f.width, f.height) / side);
-    move(im, { x: [f.x + f.width / 2 - t.x - t.width / 2, 0], y: [f.y + f.height / 2 - t.y - t.height / 2, 0], scale: [k, 1] }, .3);
-  }
+  const show = $('.show'), side = turnOver, slide = $$('.slide', show)[start]; turnOver = null;
+  if (side && !still.matches) { // 票面翻過去，背面就是官方原檔
+    const card = document.createElement('div'); card.className = 'turning'; card.inert = true; card.innerHTML = side.html;
+    Object.assign(card.style, { left: side.r.left + 'px', top: side.r.top + 'px', width: side.r.width + 'px' }); document.body.append(card);
+    const rest = $$('.show>:not(.rail)', view); rest.forEach(e => move(e, { opacity: [0, 1] }, .2, .15)); slide.style.opacity = 0;
+    move(show, { opacity: [0, 1] }, .12);
+    await move(card, { flip: [0, 90] }, .15, 0, [.5, 0, 1, .6]); card.remove(); slide.style.opacity = '';
+    if (slide.isConnected) move(slide, { flip: [-90, 0] }, .19, 0, [.1, .5, .3, 1]);
+  } else move(show, { opacity: [0, 1] }, .2);
   from = null;
 }
 // 原始檔一個位元都沒動過，錢包才驗得過簽章
@@ -595,6 +652,7 @@ async function pageForm(id) {
   const add = async fl => {
     btn.disabled = true; const errs = [], ocr = await ocrReady().catch(() => false);
     for (const [i, x] of fl.entries()) {
+      if (!$('#th .bone')) $('#th').insertAdjacentHTML('beforeend', '<div class="att"><span class="pic bone"></span></div>');
       const isPic = /^image\//.test(x.type); $('#pick').textContent = `${isPic && ocr ? L('辨識文字中') : L('處理中')} ${i + 1}／${fl.length}`;
       try {
         const r = await processFile(x, ocr ? readImage : null); r.inbox = x.inbox; if (turn !== round || !form.isConnected) return;
@@ -604,7 +662,7 @@ async function pageForm(id) {
       } catch (e) { errs.push(`${x.name}：${e.message}`); }
       if (!form.isConnected) return;
     }
-    $('#pick').textContent = L('加截圖、PDF 或 Wallet 票券'); $('#ferr').textContent = errs.join('\n'); btn.disabled = false;
+    $$('#th .att:has(>.bone)').forEach(e => e.remove()); $('#pick').textContent = L('加截圖、PDF 或 Wallet 票券'); $('#ferr').textContent = errs.join('\n'); btn.disabled = false;
     // 讀到不同的票就排隊，一張一張給使用者核對，不直接存
     const xs = files.filter(f => f.hint?.date), k = f => [f.hint.title, f.hint.date, f.hint.time, f.hint.code].join('|');
     if (!id && !queued && xs.length > 1 && xs.length === files.length && new Set(xs.map(k)).size === xs.length && await ask(`${L`讀到 ${xs.length} 張不同的票。要一張一張核對，再收進各自的日期嗎？`}`, L('逐張核對'))) split();
@@ -615,7 +673,7 @@ async function pageForm(id) {
   const clearInbox = async () => { if (inbox.length) { const c = await caches.open('travel-tickets-inbox'); for (const x of inbox) await c.delete(x.key); } };
   if (pasteNext) { pasteNext = false; if (pasted) { const { got, text } = pasted; pasted = null; if (got.length) setTimeout(() => add(got)); else if (text) { fill(guess(text)); form.dataset.said = text; } } }
   $('#file').onchange = e => { const fl = [...e.target.files]; e.target.value = ''; add(fl); };
-  $('#back').onclick = async () => { const rest = queue.length; if ((dirty || rest) && !await ask(rest ? `${L`這張和後面 ${rest} 張都不收了？已經儲存的會留著。`}` : L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; queue = []; await clearInbox(); back(id ? '#/b/' + id : '#/today'); };
+  $('#back').onclick = async () => { const rest = queue.length; if ((dirty || rest) && !await ask(rest ? `${L`這張和後面 ${rest} 張都不收了？已經儲存的會留著。`}` : L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; queue = []; await clearInbox(); if (landed.length) location.replace('#/all'); else back(id ? '#/b/' + id : '#/today'); };
   form.onsubmit = async e => {
     e.preventDefault();
     const n = { ...b, id: b.id || uid(), trip: form.trip.value, type: form.type.value, tz: form.tz.value, endTz: ['flight', 'train'].includes(form.type.value) ? form.endTz.value : '', checkin: +form.checkin.value, people: people.length ? $$('[name=who]', form).filter(x => x.checked).map(x => x.value) : b.people, words: [...files.map(f => f.words || ''), form.dataset.said || ''].join('\n').trim().slice(0, 8000) || b.words || '', online: form.online.checked, updated: Date.now() };
@@ -634,10 +692,10 @@ async function pageForm(id) {
       if (queue.length || queued) { const c = files[0]?.inbox && await caches.open('travel-tickets-inbox'); if (c) await c.delete(files[0].inbox); } else await clearInbox();
       dirty = false; persist();
       if (n.tz) setPref('zone', n.tz);
-      if (queue.length) { toast(`${L`收好了，還有 ${queue.length} 張`}`); await pageForm(); scrollTo(0, 0); return; }
+      if (queue.length) { landed.push(n.id); toast(`${L`收好了，還有 ${queue.length} 張`}`); await pageForm(); scrollTo(0, 0); return; }
       toast(L('收好了'));
       const hit = clashes(await getAll('bookings')).filter(c => c.ids.includes(n.id));
-      if (id) back('#/b/' + id); else if (queued) { openTrips.clear(); location.replace('#/all'); } else location.replace('#/b/' + n.id);
+      if (id) back('#/b/' + id); else { landed.push(n.id); asked = ''; location.replace('#/all'); }
       if (hit.length) { await new Promise(r => setTimeout(r, 450)); await ask(hit.map(c => c.text).join('\n'), L('知道了'), true); }
     } catch (x) { btn.disabled = false; toast(dbError(x)); }
   };
@@ -661,7 +719,7 @@ async function pageMe() {
   <a class="sos" href="#/sos"><b>${L('緊急資訊')}</b><small>${L('當地報警和救護、駐外館處、旅平險')}</small></a>
   <h2 class="sec">${L('旅行文件')}</h2><ul class="links">${it('docs', L('護照與簽證'), me?.expiry ? `${L`效期到 ${esc(fmtDate(me.expiry).split('　')[0])}`}` : L('還沒填'))}${it('people', L('同行旅伴'), pals.length ? `${L`${pals.length} 位`}` : '')}</ul>
   <h2 class="sec">${L('資料')}</h2><ul class="links">${it('settings', L('備份與匯入'), ago < 0 ? L('還沒備份過') : ago ? `${L`上次是 ${ago} 天前`}` : L('今天備份過'))}${it('trash', L('最近刪除'), trash.length ? `${L`${trash.length} 張`}` : '')}</ul>
-  <h2 class="sec">${L('設定')}</h2><ul class="links">${it('lock', L('密碼鎖'), hasPin() ? L('開啟') : L('關閉'))}${it('prefs', L('語言與時間格式'))}</ul>${installNote()}`;
+  <h2 class="sec">${L('設定')}</h2><ul class="links">${it('lock', L('密碼鎖'), hasPin() ? L('開啟') : L('關閉'))}${it('prefs', L('語言與時間格式'))}${it('help', L('使用教學'))}</ul>${installNote()}`;
 }
 const flag = p => { if (!p.expiry) return ''; const t = todayIn(''); return p.expiry < t ? L('已經過期') : dayDiff(t, p.expiry) < 184 ? L('不到六個月') : ''; };
 async function pageDocs() {
@@ -673,7 +731,7 @@ async function pageDocs() {
 async function pagePeople() {
   const people = byMe(await getAll('people')).filter(p => !p.me), list = await getAll('bookings');
   view.innerHTML = `${top(L('同行旅伴'), L('加進來之後，可以在每張票裡勾選是誰的票，也能用名字搜尋。'))}
-  ${people.length ? `<ul class="links">${people.map(p => { const n = list.filter(b => b.people.includes(p.id)).length; return `<li><a href="#/person/${p.id}">${esc(p.name)}<small>${n ? `${L`${n} 張票`}` : ''}</small></a></li>`; }).join('')}</ul>` : ''}
+  ${people.length ? `<ul class="links">${people.map(p => { const n = list.filter(b => b.people.includes(p.id)).length; return `<li><a href="#/person/${p.id}">${esc(p.name)}<small>${n ? `${L`${n} 張票`}` : ''}</small></a></li>`; }).join('')}</ul>` : `<div class="empty">${art('pair')}<p>${L('還沒有旅伴，自己走也很好。')}</p></div>`}
   ${backDock(`<a class="btn main" href="#/person/new">${L('加一位旅伴')}</a>`)}`; wireBack();
 }
 async function pagePerson(id) {
@@ -719,7 +777,7 @@ async function pageSos() {
 async function pageTrash() {
   const xs = await getTrash();
   view.innerHTML = `${top(L('最近刪除'), `${L`刪掉的票在這裡留 ${KEEP_DAYS} 天，之後連同附件清掉。`}`)}
-  ${xs.length ? `<ul class="links trash">${xs.map(b => `<li><span>${esc(b.title)}<small>${esc(fmtDate(b.date).split('　')[0])}${GAP}${L`剩 ${daysLeft(b)} 天`}</small></span><button data-back="${b.id}">${L('找回來')}</button><button data-rm="${b.id}">${L('永久刪除')}</button></li>`).join('')}</ul>` : `<p class="lead"><b>${L('這裡是空的。')}</b></p>`}${backDock()}`;
+  ${xs.length ? `<ul class="links trash">${xs.map(b => `<li><span>${esc(b.title)}<small>${esc(fmtDate(b.date).split('　')[0])}${GAP}${L`剩 ${daysLeft(b)} 天`}</small></span><button data-back="${b.id}">${L('找回來')}</button><button data-rm="${b.id}">${L('永久刪除')}</button></li>`).join('')}</ul>` : `<div class="empty">${art('bin')}<p>${L('這裡是空的。')}</p></div>`}${backDock()}`;
   wireBack();
   $$('[data-back]').forEach(x => x.onclick = async () => { try { await bringBack(x.dataset.back); toast(L('放回行程了')); pageTrash(); } catch (e) { toast(dbError(e)); } });
   $$('[data-rm]').forEach(x => x.onclick = async () => { const b = xs.find(b => b.id === x.dataset.rm); if (!await ask(`${L`永久刪除「${b.title}」和它的附件？這個動作無法復原。`}`, L('永久刪除'))) return; try { await purge(b.id); pageTrash(); } catch (e) { toast(dbError(e)); } });
@@ -727,6 +785,35 @@ async function pageTrash() {
 async function pagePrefs() {
   view.innerHTML = `${top(L('語言與時間格式'))}<div class="two even"><label class="set">${L('語言')}<select id="lang"><option value="">${L('自動')}</option><option value="zh" ${pref('lang') === 'zh' ? 'selected' : ''}>中文</option><option value="en" ${pref('lang') === 'en' ? 'selected' : ''}>English</option></select></label><label class="set">${L('時間格式')}<select id="clock"><option value="">${L('自動')}</option><option value="24" ${pref('clock') === '24' ? 'selected' : ''}>${L('24 小時制')}</option><option value="12" ${pref('clock') === '12' ? 'selected' : ''}>${L('12 小時制')}</option></select></label></div><p class="lead">${L('日期和金額的寫法跟著手機的地區設定。')}</p>${backDock()}`;
   wireBack(); ['lang', 'clock'].forEach(k => { $('#' + k).onchange = e => { setPref(k, e.target.value); location.reload(); }; });
+}
+/* ---------- 使用教學 ---------- */
+let stepAt = 0;
+function pageGuide() {
+  const xs = steps(isApp, isIOS), end = () => { stepAt = 0; setPref('seen', '1'); location.replace(location.hash === '#/guide/again' ? '#/help' : '#/today'); };
+  if (stepAt >= xs.length) stepAt = 0;
+  view.innerHTML = `<div class="guide"><button class="plain skip">${L('略過')}</button><div class="g-body"></div></div>${dock(`<div class="g-nav"><div class="dots" role="group" aria-label="${L('教學進度')}">${xs.map((x, i) => `<button aria-label="${L`第 ${i + 1} 步，共 ${xs.length} 步`}"></button>`).join('')}</div><button class="btn main" id="next"></button></div>`)}`;
+  const box = $('.g-body');
+  const draw = (n, focus) => {
+    stepAt = n; const [k, t, d] = xs[n];
+    box.innerHTML = `<div class="g-stage" aria-hidden="true">${scene(k)}</div><h1>${t}</h1><p>${d}</p>`;
+    $$('.dots button').forEach((b, i) => i === n ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
+    $('#next').textContent = n === xs.length - 1 ? L('開始使用') : L('下一步'); $('.skip').hidden = n === xs.length - 1;
+    ['.g-stage', 'h1', 'p'].forEach((q, i) => move($(q, box), { opacity: [0, 1], ...(q === '.g-stage' ? {} : { y: [8, 0] }) }, .28, i * .08)); // 錯開 80 毫秒
+    if (focus) view.focus({ preventScroll: true });
+  };
+  $('.skip').onclick = end; $('#next').onclick = () => stepAt === xs.length - 1 ? end() : draw(stepAt + 1, true);
+  $$('.dots button').forEach((b, i) => { b.onclick = () => draw(i, true); });
+  const g = $('.guide'); let x0 = null, y0 = 0; const by = d => { const n = stepAt + d; if (n >= 0 && n < xs.length) draw(n); };
+  g.onpointerdown = e => { x0 = e.target.closest('button') ? null : e.clientX; y0 = e.clientY; if (x0 != null) g.setPointerCapture(e.pointerId); };
+  g.onpointerup = e => { if (x0 == null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(e.clientY - y0) * 1.3) by(dx < 0 ? 1 : -1); x0 = null; };
+  g.onpointercancel = () => { x0 = null; };
+  view.onkeydown = e => { if (!$('.guide')) { view.onkeydown = null; return; } if (e.key === 'ArrowRight') by(1); if (e.key === 'ArrowLeft') by(-1); };
+  draw(stepAt);
+}
+function pageHelp() {
+  view.innerHTML = `${top(L('使用教學'))}<a class="sos play" href="#/guide/again"><b>${L('看一次動畫')}</b><small>${L('一分鐘看完怎麼加票、出示和備份')}</small></a>
+  <div class="folds asks">${topics(isIOS).map(([k, q, a]) => `<details class="fold"><summary>${icon(k)}<span>${q}</span></summary><p class="lead">${a}</p></details>`).join('')}</div>${backDock()}`;
+  wireBack();
 }
 /* ---------- 密碼鎖 ---------- */
 async function pageLock() {
@@ -783,6 +870,8 @@ async function pageSettings() {
   const keep = await navigator.storage?.persisted?.().catch(() => false), ready = await offlineReady(), ocr = await ocrReady().catch(() => false);
   view.innerHTML = `${top(L('備份與匯入'))}${installNote()}
   <p class="lead">${L('備份是一個檔案，包含所有票、原檔、旅伴和護照效期。沒有加密，只傳給信任的人。')}</p>
+  <ol class="steps"><li>${L('按下面的「製作備份」，再按一次儲存')}</li><li>${isIOS ? L('選「儲存到檔案」，放進 iCloud 雲碟的 TripDeck 資料夾') : L('存到雲端硬碟的 TripDeck 資料夾，不要只留在這支手機')}</li><li>${L('換手機時，在新手機打開這一頁，按「還原備份」選那個檔')}</li></ol>
+  <p class="note"><strong>${L('重開機、換電信卡都不影響。')}</strong>${L('刪掉主畫面圖示、清除瀏覽器資料、換手機時，資料可能不見，要靠備份檔還原。')}</p>
   <label class="btn pick"><input type="file" id="rs" accept=".zip,application/zip"><span>${L('還原備份')}</span></label><p class="err" role="alert"></p>
   <dl class="facts wide"><div><dt>${L('上次備份')}</dt><dd>${last ? esc(fmtDate(wall(last, '').date).split('　')[0]) : L('還沒備份過')}</dd></div>
   <div><dt>${L('離線使用')}</dt><dd id="off">${ready ? L('已準備好，沒有網路也能開') : L('還沒準備好，連網後重新打開一次')}</dd></div>
@@ -833,6 +922,14 @@ async function pageImport() {
 
 /* ---------- 路由 ---------- */
 const TABS = [['today', L('現在')], ['all', L('行程')], ['add', ''], ['me', L('我的')]], BASE = ['today', 'all', 'me'], SHEETS = ['b', 'add'];
+// 往下捲時，大標題縮成頂部的小標題
+const barEl = $('#bar'); let headAt = 0;
+function heading() {
+  const name = drawn, h = $('h1:not(.sr)', view); $('b', barEl).textContent = name === 'today' ? L('現在') : h?.textContent || '';
+  headAt = name === 'today' ? 24 : h ? h.getBoundingClientRect().bottom + scrollY - 12 : 40; barEl.hidden = ['show', 'driver', 'guide'].includes(name); onScroll();
+}
+const onScroll = () => barEl.classList.toggle('on', scrollY > headAt);
+addEventListener('scroll', onScroll, { passive: true });
 let current = '', fresh = false, base = 'today', drawn = '';
 const onToday = () => /^#\/today|^$/.test(current);
 async function route() {
@@ -846,29 +943,32 @@ async function route() {
   if (fresh && p === 'today') { current = h; return location.reload(); } // 換成新版
   current = h; inApp++;
   lock?.release?.().catch(() => {}); lock = null;
-  const pages = { today: () => pageToday(), all: pageAll, me: pageMe, new: () => pageForm(), edit: () => pageForm(id), b: () => pageBooking(id), add: pageAdd, show: () => pageShow(id, x), driver: () => pageDriver(id), import: pageImport, settings: pageSettings, trip: () => pageTrip(id), check: () => pageCheck(id), plan: () => pagePlan(id), docs: pageDocs, people: pagePeople, person: () => pagePerson(id), sos: pageSos, trash: pageTrash, prefs: pagePrefs, lock: pageLock };
+  const pages = { today: () => pageToday(), all: pageAll, me: pageMe, new: () => pageForm(), edit: () => pageForm(id), b: () => pageBooking(id), add: pageAdd, show: () => pageShow(id, x), driver: () => pageDriver(id), import: pageImport, settings: pageSettings, trip: () => pageTrip(id), check: () => pageCheck(id), plan: () => pagePlan(id), docs: pageDocs, people: pagePeople, person: () => pagePerson(id), sos: pageSos, trash: pageTrash, prefs: pagePrefs, lock: pageLock, help: pageHelp, guide: pageGuide };
   const name = Object.hasOwn(pages, p) ? p : 'today';
   const tabs = n => { document.body.dataset.page = n; $('#tabs').innerHTML = TABS.map(([k, t]) => k === 'add' ? `<a class="plus" href="#/add" aria-label="${L('加入一張票')}">${icon('plus')}</a>` : `<a href="#/${k}" ${n === k ? 'aria-current="page"' : ''}>${t}</a>`).join(''); };
   try {
     if (SHEETS.includes(name)) { // 內容用底部面板蓋在原本的頁面上
       if (drawn !== base) { tabs(base); await pages[base](); drawn = base; }
-      const was = opened; sheet.className = ''; await pages[name]();
-      if ($('.sheet-body')) { if (was) sheet.focus({ preventScroll: true }); else openSheet(); }
+      const was = opened, src = !was && name === 'b' && tap?.href === h && tap.el.isConnected && document.startViewTransition && !still.matches ? (tap.el.closest('.stub') || tap.el) : null; tap = null; sheet.className = '';
+      if (src) { grow(src, pages[name]); return; }
+      await pages[name](); if ($('.sheet-body')) { if (was) sheet.focus({ preventScroll: true }); else openSheet(); }
       return;
     }
     if (opened && name === drawn) { // 收起面板，底下的頁面還在
       if (stale) { stale = false; const y = scrollY; shown = ''; await (name === 'today' ? pageToday(true) : pages[name]()); scrollTo(0, y); }
-      slideAway(); return;
+      slideAway(); if (leaving) { const x = leaving; leaving = ''; stale = false; leave(x); } return;
     }
     closeNow(); stale = false;
     if (BASE.includes(name)) { if (name !== base) asked = ''; base = name; }
-    tabs(name); drawn = name; view.classList.remove('seeking'); await pages[name]();
+    tabs(name); drawn = name; view.classList.remove('seeking'); const before = view.firstElementChild, slow = setTimeout(() => { if (name !== 'show' && view.firstElementChild === before) view.innerHTML = bones; }, 180); /* 頁面已經畫出來就不能再蓋上骨架 */ try { await pages[name](); } finally { clearTimeout(slow); }
   } catch (e) { closeNow(); view.innerHTML = `<h1>${L('票讀不出來')}</h1><p class="lead">${esc(e.message)}</p>`; }
   scrollTo(0, 0); view.focus({ preventScroll: true });
-  view.classList.remove('in'); if (name !== 'today' && !(name === 'show' && !still.matches && $('.show'))) { void view.offsetWidth; view.classList.add('in'); }
+  heading(); view.classList.remove('in'); if (!['today', 'show', 'guide'].includes(name)) { void view.offsetWidth; view.classList.add('in'); setTimeout(() => view.classList.remove('in'), 320); }
 }
 
 /* ---------- 啟動 ---------- */
+// 舊手機跑毛玻璃會卡，改用不透明底色
+if ((navigator.deviceMemory || 8) <= 2 || (navigator.hardwareConcurrency || 8) <= 2) document.documentElement.classList.add('solid');
 const AWAY = 5 * 6e4; let left = 0, locked = false, swap = () => {};
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') { left = Date.now(); if (hasPin()) document.body.classList.add('away'); return; }
@@ -889,6 +989,8 @@ async function tidyUp() {
 (async () => {
   persist();
   if (hasPin()) { locked = true; await askPin(); locked = false; }
+  // 第一次打開、還沒有票時，先放教學
+  if (!pref('seen') && /^(#\/today)?$/.test(location.hash) && !(await getRaw('bookings').catch(() => [1])).length) history.replaceState(null, '', '#/guide');
   addEventListener('hashchange', route);
   await route();
   setTimeout(tidyUp, 4000);

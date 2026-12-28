@@ -20,7 +20,9 @@ export function reminders({ list, trips, people, last = 0, snooze = 0, skip = ne
     if (p.expiry < plusMonths(until > today ? until : today, 6)) put('id|' + p.id + p.expiry + until, 20 * D, p.expiry < today ? L('護照過期了') : next ? L('護照效期不到回程後六個月') : L('護照效期不到六個月'), `${p.name}${L('　')}${fmtDate(p.expiry).split('　')[0]}`, { href: '#/docs' });
   }
   const changed = Math.max(0, ...list.map(b => b.updated || 0), ...people.map(p => p.updated || 0));
-  if (changed > last && now - Math.max(last, snooze) > 7 * D && now - changed > 0 && (last || snooze || now - Math.min(...list.map(b => b.updated || now)) > D))
-    put('backup', 90 * D, last ? L('有新的票還沒備份') : L('還沒有備份過'), L('換手機或資料被清掉時，靠這份檔案還原'), { href: '#/settings' });
+  // 平常一週提醒一次；快出發、或又多了三張沒備份的票，隔天就提醒
+  const fresh = list.filter(b => (b.updated || 0) > last).length, soon = !!next && next.start <= wall(now + 3 * D, '').date, gap = soon || fresh >= 3 ? D : 7 * D;
+  if (changed > last && now - Math.max(last, snooze) > gap && (last || snooze || now - Math.min(...list.map(b => b.updated || now)) > D))
+    put('backup', soon ? 10 * D : 90 * D, last ? L('有新的票還沒備份') : L('還沒有備份過'), L('存一份到「檔案」，換手機才帶得走'), { href: '#/settings' });
   return out.sort((a, b) => a.rank - b.rank);
 }

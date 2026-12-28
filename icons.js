@@ -8,6 +8,12 @@ const D = {
   ticket: '<path d="M3.500 7h17v3.300a1.700 1.700 0 0 0 0 3.400V17h-17v-3.300a1.700 1.700 0 0 0 0-3.400zM14.500 7v10"/>',
   event: '<path d="M9 17.500V6l10-2v11.500M9 9.500l10-2"/><circle cx="6.800" cy="17.500" r="2.200"/><circle cx="16.800" cy="15.500" r="2.200"/>',
   other: '<path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4M9 12h6M9 16h6"/>',
+  code: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500H14zM20 14v2.500M17 20h3v-1.500M14 20v-.500"/>',
+  days: '<path d="M4 6h16v14H4zM4 10.500h16M8.500 3.500V8M15.500 3.500V8"/>',
+  bell: '<path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/>',
+  undo: '<path d="M8.500 5 4 9.500 8.500 14M4 9.500h10a5 5 0 0 1 0 10H9"/>',
+  phone: '<path d="M7 3h10v18H7zM10.500 18h3"/>',
+  offline: '<path d="M4 4l16 16M8.500 8.800A9 9 0 0 0 4 11.500M12 7.500a11 11 0 0 1 8 4M9.500 13a5.500 5.500 0 0 0-2.500 1.500M12 18.500h.010"/>',
   plus: '<path d="M12 5v14M5 12h14"/>'
 };
 export const icon = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${D[k] || D.other}</svg>`;

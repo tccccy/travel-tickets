@@ -56,8 +56,10 @@ Cloudflare Pages
 - `lock.js`：密碼鎖與救援碼
 - `places.js`：城市、國家、時區對照
 - `i18n.js`：中英文字典、地區格式
-- `icons.js`、`style.css`、`backup.js`、`sw.js`
+- `icons.js` 圖示、`art.js` 空狀態插圖和骨架
+- `guide.js` 使用教學的動畫和說明
+- `style.css`、`backup.js`、`sw.js`
 - `fonts/`：思源宋體、IBM Plex Mono（SIL OFL）
-- `lib/`：pdf.js、jsQR、fflate、Motion、bwip-js、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
+- `lib/`：pdf.js、jsQR、fflate、bwip-js、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
 
 這個 repo 是公開的，不要把真實訂單、護照或 QR code 放進來。
