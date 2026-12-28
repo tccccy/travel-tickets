@@ -123,7 +123,7 @@ addEventListener('click', e => {
 const stayingNow = (b, now) => !!b.endDate && startOf(b) <= now && wall(now, b.tz).date !== b.date;
 function ticketTop(b, now) {
   const c = cities(b), stay = stayingNow(b, now), day = fmtDate(stay ? b.endDate : b.date).split('　'), hotel = b.type === 'hotel';
-  const big = c ? `<div class="route" style="font-size:min(11vw,${fitRoute(L(c[0]) + L(c[1]))}px,${(fitRoute(L(c[0]) + L(c[1])) / 3.8).toFixed(1)}vw)"><span>${esc(L(c[0]))}</span><i></i><span>${esc(L(c[1]))}</span></div>` : `<div class="date${day[0].length > 5 ? ' long' : ''}">${esc(day[0])}</div>`;
+  const big = c ? `<div class="route" style="font-size:min(var(--f3),${fitRoute(L(c[0]) + L(c[1]))}px,${(fitRoute(L(c[0]) + L(c[1])) / 3.8).toFixed(1)}vw)"><span>${esc(L(c[0]))}</span><i></i><span>${esc(L(c[1]))}</span></div>` : `<div class="date${day[0].length > 5 ? ' long' : ''}">${esc(day[0])}</div>`;
   const cell = (k, v, cls = '') => `<div><dt>${k}</dt><dd class="${cls}">${esc(v)}</dd></div>`;
   const time = stay ? b.endTime : b.time, arr = stay ? null : arrival(b);
   return `<div class="kind"><span class="k">${icon(b.type)}${stay ? (hotel ? L('退房') : b.type === 'rental' ? L('還車') : L('最後一天')) : TYPES[b.type]}</span><span>${esc(c ? day.join('　') : day[1] || '')}</span></div>${big}
@@ -328,31 +328,31 @@ async function pagePlan(id) {
   const t = (await load()).find(t => t.id === id); if (!t) return noTrip();
   view.innerHTML = `<h1 class="sr">${L('一頁行程')}</h1><canvas id="plan" role="img" aria-label="${L`${esc(t.name)}行程表`}"></canvas><p class="lead">${L('沒有放訂單號、電話和 QR code，可以直接傳給家人。')}</p>${dock(L('<div class="row"><button class="btn" id="back">返回</button><button class="btn main" id="send" disabled>傳出去</button></div>'))}`;
   $('#back').onclick = () => back('#/all');
-  await Promise.all(['400 16px TC', '600 16px TC', '400 16px TC2', '600 16px TC2', '16px Mono'].map(f => document.fonts.load(f, '旅0').catch(() => {})));
+  await Promise.all(['400 16px TC', '600 16px TC', '400 16px TC2', '600 16px TC2', '400 16px Latin', '600 16px Latin'].map(f => document.fonts.load(f, '旅0').catch(() => {})));
   const c = $('#plan'); if (!c) return; drawPlan(c, t);
   c.toBlob(b => { if (!b || !c.isConnected) return; const f = new File([b], `${t.name.replace(/[\\/:*?"<>|]/g, ' ')}.png`, { type: 'image/png' }); $('#send').disabled = false; $('#send').onclick = () => hand(f); });
 }
 function drawPlan(c, t) {
-  const W = 1080, P = 84, serif = '"TC","TC2",serif', rows = []; let y = 0, land = '';
+  const W = 1080, P = 84, css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue('--sheet' + k).trim(), INK = col('-ink'), SOFT = col('-soft'), serif = css.getPropertyValue('--serif').trim(), rows = []; let y = 0, land = '';
   const g = c.getContext('2d'); c.width = W;
   const cut = (s, w) => { if (g.measureText(s).width <= w) return s; while (s && g.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; };
   const wrap = (s, w) => { const o = ['']; for (const ch of s) { if (g.measureText(o.at(-1) + ch).width > w) o.push(''); o[o.length - 1] += ch; } return o; };
   const put = (h, draw) => { rows.push([y, draw]); y += h; };
   put(110, () => {});
-  g.font = `600 76px ${serif}`; for (const l of wrap(t.name, W - P * 2).slice(0, 2)) put(96, y => { g.font = `600 76px ${serif}`; g.fillStyle = '#2b2926'; g.fillText(l, P, y + 72); });
-  g.font = `400 34px ${serif}`; for (const l of wrap(tripMeta(t), W - P * 2)) put(50, y => { g.font = `400 34px ${serif}`; g.fillStyle = '#5f5950'; g.fillText(l, P, y + 36); });
+  g.font = `600 76px ${serif}`; for (const l of wrap(t.name, W - P * 2).slice(0, 2)) put(96, y => { g.font = `600 76px ${serif}`; g.fillStyle = INK; g.fillText(l, P, y + 72); });
+  g.font = `400 34px ${serif}`; for (const l of wrap(tripMeta(t), W - P * 2)) put(50, y => { g.font = `400 34px ${serif}`; g.fillStyle = SOFT; g.fillText(l, P, y + 36); });
   put(44, () => {});
   for (const d of t.days) {
     const cross = t.countries.length > 1 && d.country && d.country !== land; if (d.country) land = d.country;
-    put(96, y => { g.fillStyle = '#2b2926'; g.font = `600 40px ${serif}`; g.fillText(`${L`第${han(d.n)}天${d.city ? `　${cross ? `${L(d.country)}　` : ''}${L(d.city)}` : ''}`}`, P, y + 58); g.font = `400 30px ${serif}`; g.fillStyle = '#5f5950'; g.textAlign = 'right'; g.fillText(fmtDate(d.date).replace('　', ' '), W - P, y + 58); g.textAlign = 'left'; g.fillStyle = '#857d71'; g.fillRect(P, y + 80, W - P * 2, 2); });
+    put(96, y => { g.fillStyle = INK; g.font = `600 40px ${serif}`; g.fillText(`${L`第${han(d.n)}天${d.city ? `　${cross ? `${L(d.country)}　` : ''}${L(d.city)}` : ''}`}`, P, y + 58); g.font = `400 30px ${serif}`; g.fillStyle = SOFT; g.textAlign = 'right'; g.fillText(fmtDate(d.date).replace('　', ' '), W - P, y + 58); g.textAlign = 'left'; g.fillStyle = SOFT; g.fillRect(P, y + 80, W - P * 2, 2); });
     for (const b of d.items) {
       const a = arrival(b), sub = b.type === 'flight' && a ? `${L`${a.plus ? `${L`+${a.plus}天`} ` : ''}${clock(a.time)} 抵達，${a.zone || L('當地')}時間`}` : b.type === 'hotel' && b.endDate ? `${L`住到${fmtDate(b.endDate).split('　')[0]}`}` : (b.address || '').split('\n')[0];
-      put(sub ? 104 : 70, y => { g.fillStyle = '#2b2926'; g.font = `400 34px Mono,${serif}`; g.fillText(clock(b.time) || L('全天'), P, y + 48); g.font = `600 34px ${serif}`; g.fillText(cut(b.title, W - P * 2 - 180), P + 180, y + 48); if (sub) { g.font = `400 28px ${serif}`; g.fillStyle = '#5f5950'; g.fillText(cut(sub, W - P * 2 - 180), P + 180, y + 88); } });
+      put(sub ? 104 : 70, y => { g.fillStyle = INK; g.font = `400 34px ${serif}`; g.fillText(clock(b.time) || L('全天'), P, y + 48); g.font = `600 34px ${serif}`; g.fillText(cut(b.title, W - P * 2 - 180), P + 180, y + 48); if (sub) { g.font = `400 28px ${serif}`; g.fillStyle = SOFT; g.fillText(cut(sub, W - P * 2 - 180), P + 180, y + 88); } });
     }
     put(30, () => {});
   }
   put(60, () => {});
-  c.height = Math.min(y, 14000); g.fillStyle = '#faf8f4'; g.fillRect(0, 0, W, c.height); g.fillStyle = '#34302b'; g.fillRect(0, 0, W, 28);
+  c.height = Math.min(y, 14000); g.fillStyle = col(''); g.fillRect(0, 0, W, c.height); g.fillStyle = INK; g.fillRect(0, 0, W, 28);
   g.textBaseline = 'alphabetic'; rows.forEach(([y, f]) => f(y));
 }
 

@@ -59,7 +59,7 @@ Cloudflare Pages
 - `icons.js` 圖示、`art.js` 空狀態插圖和骨架
 - `guide.js` 使用教學的動畫和說明
 - `style.css`、`backup.js`、`sw.js`
-- `fonts/`：思源宋體、IBM Plex Mono（SIL OFL）
+- `fonts/`：思源宋體（手機沒有內建宋體時才讀）、Source Serif 子集（英數字，改名 TripDeck Latin）；都是 SIL OFL
 - `lib/`：pdf.js、jsQR、fflate、bwip-js、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
 
 這個 repo 是公開的，不要把真實訂單、護照或 QR code 放進來。
