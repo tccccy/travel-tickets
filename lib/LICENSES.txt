@@ -1,0 +1,3 @@
+pdf.js 4.10.38 (Mozilla) - Apache-2.0 - https://github.com/mozilla/pdf.js
+jsQR (Cosmo Wolfe) - Apache-2.0 - https://github.com/cozmo/jsQR
+fflate (Arjun Barrett) - MIT - https://github.com/101arrowz/fflate
