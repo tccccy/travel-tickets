@@ -1,9 +1,10 @@
 // 改任何檔案後，把版本號加一，手機才會抓到新版
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'tickets-' + VERSION;
 const INBOX = 'tickets-inbox';
-const SHELL = ['./', 'style.css', 'app.js', 'manifest.webmanifest',
+const SHELL = ['./', 'style.css', 'app.js', 'data.js', 'files.js', 'backup.js', 'manifest.webmanifest',
   'lib/jsqr.js', 'lib/fflate.js', 'lib/pdf.js', 'lib/pdf.worker.js', 'lib/pdf-data.zip',
+  'fonts/serif-400-1.woff2', 'fonts/serif-600-1.woff2', 'fonts/serif-400-2.woff2', 'fonts/serif-600-2.woff2', 'fonts/mono-400.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil((async () => {

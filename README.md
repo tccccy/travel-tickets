@@ -32,7 +32,19 @@ Cloudflare Pages
 
 ## 檔案
 
-- `app.js`：畫面、資料庫、附件處理、備份
+- `app.js`：畫面與路由
+- `data.js`：訂單欄位、時區、下一張票的判斷（`pickNext`）、資料庫、批次匯入
+- `files.js`：讀圖片與 PDF、找出 QR code
+- `backup.js`：備份與還原
 - `sw.js`：離線快取、Android 分享
-- `style.css`：樣式
+- `style.css`：樣式，顏色都在最上面的變數
+- `fonts/`：思源宋體、IBM Plex Mono（SIL OFL，授權在同一個資料夾）
 - `lib/`：pdf.js、jsQR、fflate（授權見 `lib/LICENSES.txt`）
+
+## 資料欄位（第 2 版）
+
+第 1 版的資料會在打開時自動補上新欄位，第 1 版的備份檔也能還原。
+
+- `tz`、`endTz`：時區，例如 `Asia/Bangkok`；空白代表跟著手機所在地
+- `used`：標記用過的時間，0 代表還沒用
+- `remind`：出發前幾分鐘提醒，預設 60；網頁版還不會提醒，留給 App 版
