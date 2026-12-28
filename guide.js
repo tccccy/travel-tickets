@@ -14,8 +14,16 @@ const S = {
   back: () => `<div class="s-back"><div class="pack">${card('flight', '09:00', `${L('台北')} → ${L('曼谷')}`, L('二月四日'))}${card('car', '12:45', L('機場接送'), L('素萬那普機場'))}${card('hotel', '15:00', L('河畔飯店'), L('到二月六日'))}</div>
     <svg class="dir" viewBox="0 0 180 130"><path d="M8 24a8 8 0 0 1 8-8h42l14 16h92a8 8 0 0 1 8 8v78a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z"/></svg><div class="zip"><img src="icons/icon-180.png" alt=""><b class="mono">TripDeck</b></div><svg class="dir lid" viewBox="0 0 180 130"><path d="M8 58h164v60a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z"/></svg><svg class="tick" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/><path d="m12.500 20.500 5.500 5.500 10-11.500"/></svg></div>`
 };
-export const steps = (isApp, isIOS) => [
-  !isApp && ['home', L('先放到主畫面'), isIOS ? L('Safari 點「分享」，選「加入主畫面」') : L('瀏覽器選單點「安裝應用程式」')],
+// 手機上分步寫；在別的 App 裡要先換到 Safari
+const install = ({ isIOS, inBox, jump }) => {
+  if (!isIOS && !inBox) return ['home', L('先放到主畫面'), L('瀏覽器選單點「安裝應用程式」')];
+  const last = isIOS ? [L('Safari 點「分享」，沒看到先點「⋯」'), L('往下找，選「加入主畫面」')] : [L('從瀏覽器選單點「安裝應用程式」')];
+  if (!inBox) return ['home', L('先放到主畫面'), [...last, L('點「加入」，之後都從這個圖示打開')]];
+  const out = jump ? isIOS ? L('按下面的「用 Safari 開啟」') : L('按下面的「用瀏覽器開啟」') : isIOS ? L('點角落的選單，選用 Safari 或瀏覽器開啟') : L('點角落的選單，選用瀏覽器開啟');
+  return ['home', isIOS ? L('先用 Safari 開啟') : L('先用瀏覽器開啟'), [out, ...last]];
+};
+export const steps = where => [
+  !where.isApp && install(where),
   ['add', L('把票丟進來'), L('截圖或 PDF 都可以，核對後才存')],
   ['show', L('驗票時點一下'), L('翻過來就是官方原票，沒網路也能開')],
   ['find', L('要找就搜尋'), L('訂單號、飯店、城市都找得到')],

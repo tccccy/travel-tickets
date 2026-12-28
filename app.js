@@ -43,13 +43,19 @@ async function copy(s, msg = L('已複製')) {
 }
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// LINE、IG 這類 App 自己的瀏覽器沒有「加入主畫面」，要先換到 Safari。LINE 看到 openExternalBrowser=1 會改用外面的瀏覽器開；
+// 帶著它卻還在 LINE 裡，代表沒跳出去，改教手動的方法
+const inLine = /\bLine\//i.test(navigator.userAgent), inBox = inLine || /FBAN|FBAV|Instagram|Barcelona|MicroMessenger/.test(navigator.userAgent);
+const OUT = '?openExternalBrowser=1', stuck = location.search.includes('openExternalBrowser');
+if (stuck && !inBox) history.replaceState(history.state, '', location.pathname + location.hash);
+const where = { isApp, isIOS, inBox, jump: inLine && !stuck };
 const go = h => { location.hash = h; };
 let inApp = 0, dirty = false;
 const back = fallback => { if (history.length > 1 && inApp > 1) history.back(); else location.replace(fallback); };
 const dock = h => `<div class="dock">${h}</div>`;
 const persist = () => navigator.storage?.persist?.().catch(() => {});
 
-const installNote = () => isApp ? '' : `<p class="note"><strong>${L('先加到主畫面，再放票進來。')}</strong>${isIOS
+const installNote = () => isApp ? '' : inBox ? `<p class="note"><strong>${isIOS ? L('先用 Safari 開啟，再放票進來。') : L('先用瀏覽器開啟，再放票進來。')}</strong>${L('現在是在別的 App 裡看 TripDeck，票放在這裡，之後從主畫面打開會看不到。')}${where.jump ? ` <a href="${OUT}">${isIOS ? L('用 Safari 開啟') : L('用瀏覽器開啟')}</a>` : ''}</p>` : `<p class="note"><strong>${L('先加到主畫面，再放票進來。')}</strong>${isIOS
   ? L('在 Safari 點「分享」，選「加入主畫面」，之後都從主畫面的圖示打開。這裡和主畫面 App 的資料不相通。')
   : L('從瀏覽器選單選「安裝應用程式」或「加到主畫面」，資料比較不會被清掉。')}</p>`;
 
@@ -792,19 +798,19 @@ async function pagePrefs() {
 /* ---------- 使用教學 ---------- */
 let stepAt = 0;
 function pageGuide() {
-  const xs = steps(isApp, isIOS), end = () => { stepAt = 0; setPref('seen', '1'); location.replace(location.hash === '#/guide/again' ? '#/help' : '#/today'); };
+  const xs = steps(where), jumps = n => where.jump && xs[n][0] === 'home', end = () => { stepAt = 0; setPref('seen', '1'); location.replace(location.hash === '#/guide/again' ? '#/help' : '#/today'); };
   if (stepAt >= xs.length) stepAt = 0;
   view.innerHTML = `<div class="guide"><button class="plain skip">${L('略過')}</button><div class="g-body"></div></div>${dock(`<div class="g-nav"><div class="dots" role="group" aria-label="${L('教學進度')}">${xs.map((x, i) => `<button aria-label="${L`第 ${i + 1} 步，共 ${xs.length} 步`}"></button>`).join('')}</div><button class="btn main" id="next"></button></div>`)}`;
   const box = $('.g-body');
   const draw = (n, focus) => {
     stepAt = n; const [k, t, d] = xs[n];
-    box.innerHTML = `<div class="g-stage" aria-hidden="true">${scene(k)}</div><h1>${t}</h1><p>${d}</p>`;
+    box.innerHTML = `<div class="g-stage" aria-hidden="true">${scene(k)}</div><h1>${t}</h1>${Array.isArray(d) ? `<ol class="g-text how">${d.map(x => `<li>${x}</li>`).join('')}</ol>` : `<p class="g-text">${d}</p>`}`;
     $$('.dots button').forEach((b, i) => i === n ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'));
-    $('#next').textContent = n === xs.length - 1 ? L('開始使用') : L('下一步'); $('.skip').hidden = n === xs.length - 1;
-    ['.g-stage', 'h1', 'p'].forEach((q, i) => move($(q, box), { opacity: [0, 1], ...(q === '.g-stage' ? {} : { y: [8, 0] }) }, .28, i * .08)); // 錯開 80 毫秒
+    $('#next').textContent = jumps(n) ? isIOS ? L('用 Safari 開啟') : L('用瀏覽器開啟') : n === xs.length - 1 ? L('開始使用') : L('下一步'); $('.skip').hidden = n === xs.length - 1;
+    ['.g-stage', 'h1', '.g-text'].forEach((q, i) => move($(q, box), { opacity: [0, 1], ...(q === '.g-stage' ? {} : { y: [8, 0] }) }, .28, i * .08)); // 錯開 80 毫秒
     if (focus) view.focus({ preventScroll: true });
   };
-  $('.skip').onclick = end; $('#next').onclick = () => stepAt === xs.length - 1 ? end() : draw(stepAt + 1, true);
+  $('.skip').onclick = end; $('#next').onclick = () => jumps(stepAt) ? location.assign(OUT) : stepAt === xs.length - 1 ? end() : draw(stepAt + 1, true);
   $$('.dots button').forEach((b, i) => { b.onclick = () => draw(i, true); });
   const g = $('.guide'); let x0 = null, y0 = 0; const by = d => { const n = stepAt + d; if (n >= 0 && n < xs.length) draw(n); };
   g.onpointerdown = e => { x0 = e.target.closest('button') ? null : e.clientX; y0 = e.clientY; if (x0 != null) g.setPointerCapture(e.pointerId); };
