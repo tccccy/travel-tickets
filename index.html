@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<title>旅票夾</title>
+<meta name="description" content="離線也能打開的旅行訂單夾">
+<meta name="theme-color" content="#edf0ef">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="旅票夾">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view" tabindex="-1"></main>
+<nav id="tabs" aria-label="主選單"></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="confirm"><p id="confirm-text"></p><div class="row"><button id="confirm-no" class="btn">取消</button><button id="confirm-yes" class="btn danger"></button></div></dialog>
+<noscript>請開啟 JavaScript 才能使用旅票夾。</noscript>
+<script src="lib/jsqr.js" defer></script>
+<script src="app.js" type="module"></script>
+</body>
+</html>
