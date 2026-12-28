@@ -354,7 +354,7 @@ main{transition:transform .32s var(--out)}
 .pile li:only-child .card{scale:1}
 
 /* 翻面 */
-.turning{position:fixed;z-index:12;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.turning{position:fixed;z-index:12}
 .turning .stub{margin:0}
 
 /* 骨架 */
@@ -370,8 +370,8 @@ main{transition:transform .32s var(--out)}
 .blank .art{margin:2px 0 14px -6px;color:var(--on-soft)}
 
 /* 使用教學 */
-[data-page=guide] main{padding-top:calc(var(--top) + 8px);padding-bottom:0}
-.guide{position:relative;height:calc(100dvh - var(--top) - var(--bot) - 104px);touch-action:pan-y;user-select:none;-webkit-user-select:none;text-align:center}
+[data-page=guide] main{padding-top:calc(var(--top) + 36px);padding-bottom:0}
+.guide{position:relative;height:calc(100dvh - var(--top) - var(--bot) - 132px);touch-action:pan-y;user-select:none;-webkit-user-select:none;text-align:center}
 .skip{position:absolute;right:0;top:0;z-index:3;font-size:15px;color:var(--soft)}
 .g-body{height:100%;display:flex;flex-direction:column}
 .g-stage{flex:0 0 72%;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;pointer-events:none}
@@ -400,13 +400,15 @@ main{transition:transform .32s var(--out)}
 @keyframes a-p3{0%,62%{transform:translateY(8px);opacity:0}70%,to{transform:none;opacity:1}}
 @keyframes a-p4{0%,68%{transform:translateY(8px);opacity:0}76%,to{transform:none;opacity:1}}
 
-.s-dim{position:fixed;inset:0;background:rgb(25 21 17);opacity:.14;animation-name:a-dim}
-.turn{position:absolute;inset:16px 14px;transform-style:preserve-3d;transform:perspective(1200px) rotateY(180deg);animation-name:a-turn}
-.front,.back{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}.back{transform:rotateY(180deg);display:grid;place-items:center}.full{width:250px;height:352px;gap:22px}.full u{padding:14px 18px;font-size:18px}.full .q{width:64%}
+.s-dim{position:fixed;inset:0;-webkit-mask:linear-gradient(#0000,#000 150px);mask:linear-gradient(#0000,#000 150px);background:rgb(25 21 17);opacity:.14;animation-name:a-dim}
+/* 兩面各自轉半圈再換手。不用 backface-visibility：iPhone 的 Safari 遇到陰影和遮罩時藏不住背面，會看到鏡像 */
+.turn{position:absolute;inset:16px 14px}
+.front,.back{position:absolute;inset:0}.front{opacity:0;animation-name:a-front}.back{display:grid;place-items:center;animation-name:a-back}.full{width:250px;height:352px;gap:22px}.full u{padding:14px 18px;font-size:18px}.full .q{width:64%}
 .front .stub-main{padding:18px 22px}.front .route{font-size:34px}.front .stub-code{padding:18px 22px}.mini{flex:none;width:76px;height:96px;gap:7px;box-shadow:none;border:1px solid #cbc4b8;border-radius:4px}.mini u{padding:3px 6px;font-size:8px}.mini s{height:3px}.front .stub-code b{font-size:17px}
 .finger{position:absolute;left:176px;top:262px;width:46px;height:46px;border-radius:23px;background:color-mix(in srgb,var(--accent) 34%,transparent);border:1.5px solid var(--accent);opacity:0;animation-name:a-tap}
 @keyframes a-tap{0%,4%{transform:translate(34px,46px);opacity:0}15%{transform:none;opacity:1}20%{transform:scale(.78);opacity:1}27%{transform:none;opacity:1}33%,to{transform:none;opacity:0}}
-@keyframes a-turn{0%,24%{transform:perspective(1200px) rotateY(0)}42%,92%{transform:perspective(1200px) rotateY(180deg)}to{transform:perspective(1200px) rotateY(360deg)}}
+@keyframes a-front{0%,24%{opacity:1;transform:perspective(1200px) rotateY(0);animation-timing-function:ease-in}33%{opacity:1;transform:perspective(1200px) rotateY(89.9deg)}33.1%,95%{opacity:0;transform:none}to{opacity:1;transform:none}}
+@keyframes a-back{0%,33%{opacity:0;transform:perspective(1200px) rotateY(-89.9deg)}33.1%{opacity:1;transform:perspective(1200px) rotateY(-89.9deg);animation-timing-function:ease-out}42%,92%{opacity:1;transform:perspective(1200px) rotateY(0)}to{opacity:0;transform:perspective(1200px) rotateY(0)}}
 @keyframes a-dim{0%,24%{opacity:0}42%,90%{opacity:.14}to{opacity:0}}
 
 .field{position:absolute;left:0;right:0;top:36px;height:50px;padding:0 16px;border:1px solid var(--ink);border-radius:var(--r);background:var(--paper);font:19px/48px var(--mono)}.field span{display:inline-block;animation-name:a-k1}.field span:nth-child(2){animation-name:a-k2}.field span:nth-child(3){animation-name:a-k3}.field span:nth-child(4){animation-name:a-k4}
