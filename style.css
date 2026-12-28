@@ -457,3 +457,8 @@ main{transition:transform .32s var(--out)}
 
 .cells sup{line-height:0}
 input::-webkit-search-cancel-button{filter:grayscale(1)}
+
+/* 用 AI 整理 */
+.ways{list-style:none;counter-reset:n;margin:24px 0 0;padding:0}.ways>li{counter-increment:n;position:relative;padding:0 0 24px 40px}.ways>li::before{content:counter(n);position:absolute;left:0;top:2px;width:24px;height:24px;border:1px solid var(--edge);border-radius:12px;font-size:var(--f1);line-height:22px;text-align:center}
+.ways .btn{margin-top:12px}.ways .fold{margin-top:12px;border:0}.ways textarea{margin:0}
+.found{margin-top:20px;border-top:1px solid var(--line)}.found .check{align-items:flex-start;padding:16px 0;border-bottom:1px solid var(--line)}.found .check span{min-width:0;overflow-wrap:anywhere}.found small{display:block}.found .check:has(:disabled) b{font-weight:400;color:var(--soft)}

@@ -49,6 +49,7 @@ Cloudflare Pages
 - `data.js`：欄位、時區、下一張票的判斷、資料庫、批次匯入
 - `files.js`：圖片、PDF、Wallet 票券，找條碼，做縮圖
 - `ocr.js`、`ocr/`：離線認字，中文和英文
+- 用 AI 整理：`data.js` 的 `prompt` 是指令，`compare` 比對新舊，`ownerOf` 用訂單號把憑證放進對的票
 - `read.js`：從文字讀出日期、時間、訂單號
 - `trips.js`：分行程、分天、衝突、行事曆檔
 - `remind.js`：首頁提醒條
