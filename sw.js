@@ -1,5 +1,5 @@
 // 改任何檔案後把版本號加一，手機才會抓到新版。快取名稱都有前綴，不會碰到同帳號的其他網頁
-const VERSION = 'v6';
+const VERSION = 'v7';
 const P = 'travel-tickets-', CACHE = P + 'app-' + VERSION, OCR = P + 'ocr-v1', INBOX = P + 'inbox';
 const SHELL = ['./', 'style.css', 'app.js', 'i18n.js', 'data.js', 'files.js', 'backup.js', 'places.js', 'trips.js', 'read.js', 'remind.js', 'sos.js', 'lock.js', 'ocr.js', 'icons.js', 'art.js', 'guide.js', 'manifest.webmanifest',
   'lib/jsqr.js', 'lib/fflate.js', 'lib/barcode.js', 'lib/scan.js', 'lib/scan.wasm', 'lib/pdf.js', 'lib/pdf.worker.js', 'lib/pdf-data.zip',

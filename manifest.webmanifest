@@ -1,7 +1,7 @@
 {
   "name": "TripDeck",
   "short_name": "TripDeck",
-  "description": "離線也能打開的旅行訂單夾",
+  "description": "機票、飯店、門票收在一起，沒有網路也打得開。",
   "lang": "zh-Hant",
   "id": "./",
   "start_url": "./",

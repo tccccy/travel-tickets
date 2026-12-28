@@ -5,7 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <title>TripDeck</title>
-<meta name="description" content="離線也能打開的旅行訂單夾">
+<meta name="description" content="機票、飯店、門票收在一起，沒有網路也打得開。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TripDeck">
+<meta property="og:title" content="TripDeck">
+<meta property="og:description" content="機票、飯店、門票收在一起，沒有網路也打得開。">
+<meta property="og:url" content="https://tccccy.github.io/travel-tickets/">
+<meta property="og:image" content="https://tccccy.github.io/travel-tickets/icons/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_TW">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e9e5dd">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191715">
 <meta name="color-scheme" content="light dark">
@@ -29,7 +39,7 @@
 <div id="lock" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="confirm"><p id="confirm-text"></p><div class="row"><button id="confirm-no" class="btn">取消</button><button id="confirm-yes" class="btn"></button></div></dialog>
-<noscript>請開啟 JavaScript 才能使用TripDeck。</noscript>
+<noscript>請開啟 JavaScript 才能使用 TripDeck。</noscript>
 <script src="lib/jsqr.js" defer></script>
 <script src="app.js" type="module"></script>
 </body>
