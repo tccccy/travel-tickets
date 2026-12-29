@@ -29,7 +29,7 @@ const mk = o => one(B({ title: '大皇宮門票', type: 'ticket', platform: 'Klo
 const old = { ...mk({}).b, note: '自己寫的', phone: '+66 1' };
 let m = matchOld([mk({ start: '2027-02-05T10:30+07:00', title: '大皇宮' })], [old])[0]; ok(m.old === old && changes(m.b, old).sort().join() === 'time,title', '同平台同訂單號就是同一張', changes(m.b, old));
 const u = merge(m.b, old); ok(u.id === old.id && u.time === '10:30' && u.note === '自己寫的' && u.phone === '+66 1', '更新不會清掉原本填的', u);
-ok(!matchOld([mk({ platform: 'KKday' })], [old])[0].old, '訂單號一樣、平台不同，是不同的票');
+ok(matchOld([mk({ platform: '範例旅行社' })], [old])[0].kind === 'same' && !matchOld([mk({ platform: 'KKday', title: '範例水族館', start: '2027-02-06T09:30+07:00' })], [old])[0].old, '平台寫法不同仍是同一張；內容也不同才是別的票');
 ok(matchOld([mk({ booking_code: ' klk-0000001 ' })], [{ ...old, source: '' }])[0].old, '舊票沒有平台欄位也對得到');
 const F = (t, s) => one(B({ title: t, type: 'flight', platform: 'Trip.com', booking_code: 'RT0001', start: s })), go = F('台北 → 曼谷', '2027-02-04T09:00+08:00'), ret = F('曼谷 → 台北', '2027-02-08T12:00+07:00');
 ok(matchOld([go, ret], [go.b, ret.b]).map(x => x.old?.title).join() === '台北 → 曼谷,曼谷 → 台北' && matchOld([ret, go], [go.b])[0].old === null, '來回票同一個訂單號，不會互相蓋掉');
