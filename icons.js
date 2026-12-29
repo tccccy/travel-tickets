@@ -18,6 +18,7 @@ const D = {
   esim: '<path d="M7 3.500h7l4 4v13H7zM10 11h5v6h-5zM12.500 11v6"/>',
   mail: '<path d="M3.500 6h17v12.500h-17zM3.500 7l8.500 6.500L20.500 7"/>',
   pen: '<path d="M4 20l1-4L16.500 4.500l3 3L8 19zM14 7l3 3"/>',
+  check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   plus: '<path d="M12 5v14M5 12h14"/>'
 };
 export const icon = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${D[k] || D.other}</svg>`;

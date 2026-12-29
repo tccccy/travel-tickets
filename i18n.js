@@ -149,6 +149,7 @@ const EN = {
   "編輯或刪除這趟": "Edit or delete this trip", "整趟刪除，連同 {0} 張票": "Delete trip and {0} ticket(s)", "只刪除行程，票留著": "Delete trip only, keep tickets", "刪除這趟行程": "Delete this trip", "刪除「{0}」和裡面的 {1} 張票？票會放進「我的」的「最近刪除」，{2} 天內可以找回來。": "Delete “{0}” and its {1} ticket(s)? They go to Recently deleted under Me and can be restored for {2} days.", "整趟刪除": "Delete trip",
   "還沒有日期": "No date yet", "分成 {0} 趟。": "Split into {0} trips. ", "分錯趟也沒關係，存好後打開那張票，按「修改這張票」，在「行程」換一趟。": "Wrong trip? After saving, open the ticket, tap Edit this ticket and change Trip.", "另開一趟": "Start a new trip",
   "備份檔太大或內容不正常，沒有還原任何資料": "This backup is too large or looks damaged. Nothing was restored.", "檔案超過 50 MB，改用截圖或拆成小一點的檔案": "This file is over 50 MB. Use a screenshot or a smaller file.", "PDF 超過 500 頁，先把票券那幾頁另存成一份": "This PDF has over 500 pages. Save just the ticket pages first.", "有 {0} 項內容從其他 App 或網頁傳進來。是你剛剛分享的嗎？": "{0} item(s) came in from another app or web page. Did you just share this?", "不是的話按取消，會直接丟掉。": "If not, tap Cancel and it will be discarded.", "是，收下": "Yes, keep it", "直接開啟 TripDeck": "Open TripDeck directly",
+  "放進截圖或 PDF，離線也打得開。": "Add a screenshot or PDF. It opens without a connection.", "從備份還原": "Restore from a backup", "還沒附上 PDF 或截圖": "No PDF or screenshot yet", "還有 {0} 張，看全部": "{0} more, see all", "{0} 件要注意": "{0} things to check", "編輯或刪除": "Edit or delete", "更多資料": "More details",
   "駐義大利台北代表處": "Taipei Office, Rome", "駐米蘭台北辦事處": "Taipei Office, Milan"
 };
 const names = new Map();

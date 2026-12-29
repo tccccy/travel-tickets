@@ -1,5 +1,5 @@
 // 改任何檔案後把版本號加一，手機才會抓到新版。快取名稱都有前綴，不會碰到同帳號的其他網頁
-const VERSION = 'v15';
+const VERSION = 'v16';
 const P = 'travel-tickets-', CACHE = P + 'app-' + VERSION, OCR = P + 'ocr-v1', INBOX = P + 'inbox', SHARE = new URL('share', self.registration.scope).href;
 const SHELL = ['./', 'style.css', 'app.js', 'i18n.js', 'data.js', 'files.js', 'backup.js', 'places.js', 'trips.js', 'read.js', 'sources.js', 'intake.js', 'remind.js', 'sos.js', 'lock.js', 'ocr.js', 'icons.js', 'art.js', 'guide.js', 'manifest.webmanifest',
   'lib/jsqr.js', 'lib/fflate.js', 'lib/scan.js', 'lib/scan.wasm', 'lib/pdf.js', 'lib/pdf.worker.js', 'lib/pdf-data.zip',
@@ -21,9 +21,9 @@ const SAME = {
   "fonts/serif-600-2.woff2": "8e009e762f6a83b8920a",
   "fonts/latin-400.woff2": "f1d9074109486b471ca3",
   "fonts/latin-600.woff2": "377c1cbfd34c72f5dcab",
-  "icons/icon-180.png": "d3b0512d9081df7c7b84",
-  "icons/icon-192.png": "c485cefef691252d6cc2",
-  "icons/icon-512.png": "127b2b0a53f6071ad47c"
+  "icons/icon-180.png": "47d46580fe86c4be4c31",
+  "icons/icon-192.png": "a2ef8b335c94799fa9b6",
+  "icons/icon-512.png": "dc100168c7ac7197b68c"
 };
 async function reuse(u) {
   if (!SAME[u]) return null;
