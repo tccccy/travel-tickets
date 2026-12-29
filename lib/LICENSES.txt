@@ -1,8 +1,6 @@
 pdf.js 4.10.38 (Mozilla) - Apache-2.0 - https://github.com/mozilla/pdf.js
 jsQR (Cosmo Wolfe) - Apache-2.0 - https://github.com/cozmo/jsQR
 fflate (Arjun Barrett) - MIT - https://github.com/101arrowz/fflate
-Motion 15.0.3 (Matt Perry) - MIT - https://github.com/motiondivision/motion
-bwip-js 4.11.4 (Mark Warren) - MIT - https://github.com/metafloor/bwip-js
 zxing-wasm 3.x (Ze-Zheng Wu) - MIT, zxing-cpp - Apache-2.0 - https://github.com/Sec-ant/zxing-wasm
 Tesseract.js 7.0.0, tesseract.js-core 7.0.0 - Apache-2.0 - https://github.com/naptha/tesseract.js
 eng, chi_tra traineddata (tessdata_best, integer) - Apache-2.0 - https://github.com/tesseract-ocr/tessdata_best
