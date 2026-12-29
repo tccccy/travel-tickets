@@ -122,6 +122,16 @@ export function normalize(x) {
   b.gone = Number.isFinite(b.gone) ? b.gone : 0; // 刪除的時間，0 代表沒刪
   return b;
 }
+// 備份檔可能被改過：只留認得的欄位，型別不對的丟掉，太長的截短
+export const okId = s => typeof s === 'string' && /^[a-f0-9]{24}$/.test(s);
+export const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
+const stamp = v => Number.isFinite(v) && v >= 0 && v < 4e12 ? v : 0;
+export const cleanBooking = x => normalize({
+  id: x.id, type: x.type, ...Object.fromEntries(TEXT.map(k => [k, str(x[k], 5000)])), words: str(x.words, 8000),
+  tz: str(x.tz, 60), endTz: str(x.endTz, 60), trip: okId(x.trip) ? x.trip : '', people: (Array.isArray(x.people) ? x.people : []).filter(okId).slice(0, 50),
+  online: x.online, idcheck: x.idcheck, checkin: x.checkin, remind: Number.isFinite(x.remind) && Math.abs(x.remind) < 1e6 ? x.remind : 60,
+  used: stamp(x.used), checked: stamp(x.checked), gone: stamp(x.gone), updated: stamp(x.updated) || Date.now()
+});
 let dbp;
 function db() {
   return dbp ||= new Promise((ok, no) => {

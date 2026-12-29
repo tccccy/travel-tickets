@@ -63,7 +63,8 @@ const ROAD = /\b(?:road|rd\.?|street|st\.|avenue|ave\.?|lane|via|viale|piazza|ru
 const NOISE = /確認|預訂|訂單|訂房|訂位|憑證|電子機票|登機證|予約|感謝|您好|親愛|入住|退房|旅客|人數|票價|票種|金額|付款|取消|攜帶|搭乘|座位|車廂|車次|confirm|thank|hello|^hi\b|dear|reservation|reference|itinerary|voucher|check[\s-]?(?:in|out)|\bguests?\b|\badults?\b|\bpassengers?\b|\btickets?\b$|\bPIN\b|address|phone|\btel\b|total|payment|free cancel|departure|arrival|boarding|section|\bseat\b|\brow\b|iccid|sm-dp|activation|https?:|@/i;
 const BAD_NAME = /^(?:img|image|photo|scan|document|doc|voucher|e-?ticket|ticket|screenshot|screen shot|download|file|booking|confirmation|untitled|截圖|螢幕|貼上|未命名|附件)|\d{4}/i;
 export function guess(text, name = '') {
-  const t = String(text || '').normalize('NFKC').replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n'), g = {}, src = detect(t);
+  // 太長的截掉，連續的空白、數字和逗號縮短：下面的規則遇到特製的長字串會跑很久
+  const t = String(text || '').slice(0, 100000).normalize('NFKC').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\d{41,}/g, x => x.slice(0, 40)).replace(/([,、(])\1{3,}/g, '$1'), g = {}, src = detect(t);
   const us = citiesIn(t).some(c => place(c).country === '美國') || /\bUSD\b|US\$|\b[A-Z]{2} \d{5}\b/.test(t);
   const ds = dates(t, us).map(d => ({ ...d, r: role(t, d.i, d.end) })), ts = times(t), now = todayIn('');
   const pick = re => t.match(re)?.[1]?.trim() || '';
@@ -120,7 +121,7 @@ export function guess(text, name = '') {
   if (g.type === 'rental') g.title = (pick(/\b(hertz|europcar|sixt|avis|enterprise|budget|alamo|rentalcars)\b/i) || '').toLowerCase().replace(/^./, x => x.toUpperCase());
 
   // 地址：標籤後面那段，切掉混在同一行的日期
-  const cut = s => { const d = dates(s, us)[0]; return (d ? s.slice(0, d.i) : s).replace(/[\s,，、(]+$/, '').trim(); };
+  const cut = s => { const d = dates(s, us)[0]; let v = d ? s.slice(0, d.i) : s, n = v.length; while (n && /[\s,，、(]/.test(v[n - 1])) n--; return v.slice(0, n).trim(); };
   if (g.type !== 'esim') for (const m of after(t, PLACE, '[^\\n]{3,140}')) { const v = cut(m[1]); if (v.length >= 3 && !/^[\d\s:./-]+$/.test(v) && !v.includes('@')) { g.address = v; break; } }
   if (!g.address && !['flight', 'train', 'esim'].includes(g.type)) g.address = lines.find(s => s !== g.title && s.length < 120 && !label(s) && !NOISE.test(s) && (g.type === 'event' ? HALL.test(s) : /\d/.test(s) && ROAD.test(s))) || '';
 

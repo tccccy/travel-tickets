@@ -2,7 +2,7 @@
 import { TYPES, TEXT, ZONES, ownerOf, KEEP_DAYS, uid, zoneName, zoneOffset, phoneZone, validZone, wall, todayIn, validDate, dayDiff, han, fmtDate, startOf, finishOf, cancelAt, byStart, isDone, pickNext, normalize, getAll, getRaw, getOne, getNote, getTrash, getFile, filesOf, fileOwners, daysLeft, write, saveBooking, removeBooking, bringBack, purge, sweep, markUsed, dbError } from './data.js';
 import { processFile, slides, slim, sizeOf, thumb, MAX_PAGES, PASS } from './files.js';
 import { L, zh, locale, clock, h12, pref, setPref, GAP } from './i18n.js';
-import { makeBackup, restore, cleanPerson } from './backup.js';
+import { makeBackup, restore, cleanPerson, cleanNote } from './backup.js';
 import { art, bones } from './art.js';
 import { steps, scene, topics } from './guide.js';
 import { prompt, readAI, matchOld, changes, merge, missing as lacks, label as nameOf } from './intake.js';
@@ -124,14 +124,14 @@ addEventListener('click', e => {
   const a = e.target.closest?.('a,button'), im = a?.matches('[data-zoom]') ? $('img', a) : null; from = im ? im.getBoundingClientRect() : null;
   tap = a?.matches('.card,.stub-main') ? { el: a, href: a.getAttribute('href') } : null;
   turnOver = null; const side = a && (a.matches('.stub-code') || (sheet.contains(a) && /^#\/show/.test(a.getAttribute('href') || a.dataset.show || ''))) ? a.closest('.stub') || $('.stub', sheet) : null;
-  if (side) { const r = side.getBoundingClientRect(); if (r.bottom > 60 && r.top < innerHeight - 60) turnOver = { html: side.outerHTML, r }; }
+  if (side) { const r = side.getBoundingClientRect(); if (r.bottom > 60 && r.top < innerHeight - 60) turnOver = { node: side.cloneNode(true), r }; }
 }, true);
 
 /* ---------- 票根 ---------- */
 const stayingNow = (b, now) => !!b.endDate && startOf(b) <= now && wall(now, b.tz).date !== b.date;
 function ticketTop(b, now) {
   const c = cities(b), stay = stayingNow(b, now), day = fmtDate(stay ? b.endDate : b.date).split('　'), hotel = b.type === 'hotel';
-  const big = c ? `<div class="route" style="font-size:min(var(--f3),${fitRoute(L(c[0]) + L(c[1]))}px,${(fitRoute(L(c[0]) + L(c[1])) / 3.8).toFixed(1)}vw)"><span>${esc(L(c[0]))}</span><i></i><span>${esc(L(c[1]))}</span></div>` : `<div class="date${day[0].length > 5 ? ' long' : ''}">${esc(day[0])}</div>`;
+  const big = c ? `<div class="route fit-${fitRoute(L(c[0]) + L(c[1]))}"><span>${esc(L(c[0]))}</span><i></i><span>${esc(L(c[1]))}</span></div>` : `<div class="date${day[0].length > 5 ? ' long' : ''}">${esc(day[0])}</div>`;
   const cell = (k, v, cls = '') => `<div><dt>${k}</dt><dd class="${cls}">${esc(v)}</dd></div>`;
   const time = stay ? b.endTime : b.time, arr = stay ? null : arrival(b);
   return `<div class="kind"><span class="k">${icon(b.type)}${stay ? (hotel ? L('退房') : b.type === 'rental' ? L('還車') : L('最後一天')) : TYPES[b.type]}</span><span>${esc(c ? day.join('　') : day[1] || '')}</span></div>${big}
@@ -139,7 +139,7 @@ function ticketTop(b, now) {
   <dl class="cells${arr || (hotel && !stay && b.endDate) ? ' four' : ''}">${cell(stay ? L('時間') : hotel ? L('入住') : b.type === 'rental' ? L('取車') : c ? L('出發') : L('時間'), clock(time) || L('全天'), time ? 'mono' : '')}${arr ? `<div><dt>${c ? L('抵達') : L('結束')}</dt><dd class="mono">${esc(clock(arr.time))}${plus(arr.plus)}</dd></div>` : hotel && !stay && b.endDate ? `<div><dt>${L('退房')}</dt><dd class="mono">${esc(clock(b.endTime) || '—')}${plus(dayDiff(b.date, b.endDate))}</dd></div>` : ''}${cell(stay ? L('目前') : L('還有'), stay ? (hotel ? L('住宿中') : L('使用中')) : until(b, now).replace(/後$|^in /g, ''))}</dl><p class="zones">${esc(zoneNote(b))}</p>${seatLine(b)}`;
 }
 const plus = n => n ? `<sup>${n > 0 ? '+' : '−'}${Math.abs(n)}${L('天')}</sup>` : '';
-const fitRoute = t => Math.min(46, Math.floor(232 / [...t].reduce((n, x) => n + (/[\u3000-\u9fff]/.test(x) ? 1 : .58), 0)));
+const fitRoute = t => Math.max(6, Math.min(46, Math.floor(232 / [...t].reduce((n, x) => n + (/[\u3000-\u9fff]/.test(x) ? 1 : .58), 0))));
 const FIELDS = { flight: [['service', L('航班')], ['terminal', L('航廈')], ['gate', L('登機門')], ['seat', L('座位')]], train: [['service', L('車次')], ['coach', L('車廂')], ['seat', L('座位')]], rental: [['addressEnd', L('還車地點')]], ticket: [['gate', L('入口')], ['seat', L('座位')]], event: [['gate', L('入口')], ['seat', L('座位')]] };
 function seatLine(b) {
   const xs = (FIELDS[b.type] || []).filter(([k]) => k !== 'addressEnd' && b[k]);
@@ -544,7 +544,7 @@ async function pageShow(id, at) {
   keepAwake();
   const show = $('.show'), side = turnOver, slide = $$('.slide', show)[start]; turnOver = null;
   if (side && !still.matches) { // 票面翻過去，背面就是官方原檔
-    const card = document.createElement('div'); card.className = 'turning'; card.inert = true; card.innerHTML = side.html;
+    const card = document.createElement('div'); card.className = 'turning'; card.inert = true; card.append(side.node);
     Object.assign(card.style, { left: side.r.left + 'px', top: side.r.top + 'px', width: side.r.width + 'px' }); document.body.append(card);
     const rest = $$('.show>:not(.rail)', view); rest.forEach(e => move(e, { opacity: [0, 1] }, .2, .15)); slide.style.opacity = 0;
     move(show, { opacity: [0, 1] }, .12);
@@ -774,7 +774,10 @@ async function pageForm(id) {
     } catch (x) { btn.disabled = false; toast(dbError(x)); }
   };
   if (queued) { files = [queued.f]; dirty = true; fill(queued.f.hint); draw(); return; }
-  if (!id) { inbox = await takeInbox(); if (inbox.length) {
+  if (!id) {
+    // 別的網站也能把東西送進來，所以先問過才讀
+    inbox = await takeInbox(); if (inbox.length && !await ask(`${L`有 ${inbox.length} 項內容從其他 App 或網頁傳進來。是你剛剛分享的嗎？`}\n${L('不是的話按取消，會直接丟掉。')}`, L('是，收下'))) { await clearInbox(); inbox = []; }
+    if (inbox.length) {
     const said = inbox.find(x => x.file.name === 'text'), fl = inbox.filter(x => x !== said).map(x => { x.file.inbox = x.key; return x.file; });
     if (dropped.length) fl.push(...dropped.splice(0)); if (fl.length) await add(fl); if (said && form.isConnected) fill(guess(await said.file.text()));
   } else if (dropped.length) add(dropped.splice(0)); }
@@ -835,7 +838,7 @@ async function pagePerson(id) {
 const dial = n => `tel:${n}`, shownNo = n => n.replace(/^(\+(?:66|81|61|420|49|43|421|36|34|39|886))(\d+)$/, '$1 $2');
 let sosAt = '';
 async function pageSos() {
-  const trips = (await load()).filter(t => !t.over), mine = [...new Set(trips.flatMap(t => t.countries))].filter(c => c !== '台灣'), ins = await getNote('insurance') || {}, me = (await getAll('people')).find(p => p.me);
+  const trips = (await load()).filter(t => !t.over), mine = [...new Set(trips.flatMap(t => t.countries))].filter(c => c !== '台灣'), ins = cleanNote(await getNote('insurance')), me = (await getAll('people')).find(p => p.me);
   const known = [...Object.keys(SOS), ...EU_ONLY], all = [...new Set([...mine, ...known])], at = all.includes(sosAt) ? sosAt : mine[0] || known[0], d = SOS[at] || (EU_ONLY.includes(at) ? EU_LOCAL : null), tw = !me?.country || me.country === '台灣';
   const no = (n, k, ...subs) => `<li><a class="call" href="${dial(n)}"><span>${esc(L(k))}${subs.filter(Boolean).map(x => `<small>${esc(L(x))}</small>`).join('')}</span><b class="mono">${esc(shownNo(n))}</b></a></li>`;
   view.innerHTML = `${top(L('緊急資訊'))}<label class="set">${L('國家')}<select id="land">${all.map(c => `<option value="${c}" ${c === at ? 'selected' : ''}>${esc(L(c))}</option>`).join('')}</select></label>
@@ -1129,7 +1132,9 @@ async function route() {
 /* ---------- 啟動 ---------- */
 // 舊手機跑毛玻璃會卡，改用不透明底色
 if ((navigator.deviceMemory || 8) <= 2 || (navigator.hardwareConcurrency || 8) <= 2) document.documentElement.classList.add('solid');
-const AWAY = 5 * 6e4; let left = 0, locked = false, swap = () => {};
+// 被放進別的網頁裡就不啟動，避免有人蓋上假按鈕騙點擊
+const framed = window.top !== window.self;
+const AWAY = 5 * 6e4; let left = 0, locked = framed, swap = () => {};
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible') { left = Date.now(); if (hasPin()) document.body.classList.add('away'); return; }
   if (hasPin() && !locked && Date.now() - left > AWAY) { locked = true; document.body.classList.remove('away'); await askPin(); locked = false; }
@@ -1147,6 +1152,7 @@ async function tidyUp() {
   if (isApp && navigator.onLine && !navigator.connection?.saveData && await offlineReady()) getOcr().catch(() => {});
 }
 (async () => {
+  if (framed) { const a = document.createElement('a'); a.className = 'btn main'; a.target = '_blank'; a.rel = 'noopener'; a.href = location.pathname; a.textContent = L('直接開啟 TripDeck'); view.replaceChildren(a); return; }
   persist();
   if (hasPin()) { locked = true; await askPin(); locked = false; }
   // 第一次打開、還沒有票時，先放教學
@@ -1155,7 +1161,7 @@ async function tidyUp() {
   await route();
   setTimeout(tidyUp, 4000);
 })();
-if ('serviceWorker' in navigator) {
+if (!framed && 'serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { fresh = true; if (onToday() && !opened && !asked && !locked) location.reload(); } });
   navigator.serviceWorker.register('sw.js').then(async reg => {

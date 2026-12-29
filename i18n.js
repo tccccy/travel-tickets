@@ -1,13 +1,6 @@
 /* 語言與地區格式。中文原句就是鍵值；要加一種語言，照 EN 的樣子再加一份字典 */
 // 同一個 github.io 帳號的網頁共用儲存空間，所以每個鍵都加上自己的前綴
 const P = 'travel-tickets:';
-try { // 第 3 版以前沒有前綴：抄過來一次，舊的不刪，因為分不出是不是別的網頁的
-  if (!localStorage.getItem(P + 'moved')) {
-    const ok = { lang: /^(zh|en)$/, clock: /^(12|24)$/, zone: /^[A-Za-z_]+\/[A-Za-z_/]+$/, ignored: /^\[.*\]$/s };
-    for (const k in ok) { const v = localStorage.getItem(k); if (v && ok[k].test(v) && !localStorage.getItem(P + k)) localStorage.setItem(P + k, v); }
-    localStorage.setItem(P + 'moved', '1');
-  }
-} catch { /* 讀不到就用預設值 */ }
 const get = k => { try { return localStorage.getItem(P + k) || ''; } catch { return ''; } };
 export const setPref = (k, v) => { try { v ? localStorage.setItem(P + k, v) : localStorage.removeItem(P + k); return true; } catch { return false; } };
 export const pref = get;
@@ -155,6 +148,7 @@ const EN = {
   "AI 整理好了嗎？": "Is the AI done?", "先在 AI 的 App 裡複製它的整段回覆。": "Copy its whole reply in the AI app first.", "貼上 AI 的回覆": "Paste AI reply", "先不用": "Not now", "票的資料": "Ticket details", "原始檔": "Original files", "可以做的事": "What you can do", "修改這張票": "Edit this ticket", "加入原始票券": "Add original ticket", "手機裡有截圖、PDF 或 Wallet 票券": "You have a screenshot, PDF or Wallet pass", "用 AI 找訂單": "Find bookings with AI", "訂單在信箱裡，讓 Muse 或 Claude Duet 去找": "They are in your email. Let Muse or Claude Duet look", "已經複製了 AI 的回覆或訂票信": "You copied an AI reply or a booking email", "手邊什麼都沒有，先記名稱和日期": "Nothing at hand. Note the name and date", "剪貼簿裡是圖片。要複製 AI 回覆的文字。": "The clipboard holds an image. Copy the text of the AI reply.", "全部還沒出發的旅行": "All upcoming trips", "最省事，什麼都不用填": "Easiest. Nothing to fill in", "指定地點和日期": "Choose a place and dates", "例如：義大利": "For example: Italy", "目的地": "Destination", "要去哪裡": "Where to", "哪天出發": "Leaving", "哪天回來": "Coming back", "要找哪些訂單": "Which bookings to find", "複製給 AI": "Copy for AI", "清單裡沒有？改用複製": "Not in the list? Copy instead", "複製好了，去 AI 的 App 貼上送出": "Copied. Paste and send it in your AI app", "第一步，共兩步": "Step 1 of 2", "要找哪些訂單？": "Which bookings should it find?", "按下面的按鈕，選 Muse 或 Claude Duet，送出就好。它們的 App 要先連好 Gmail。": "Tap the button below, pick Muse or Claude Duet, and send. Connect Gmail in that app first.", "看會傳出去的內容": "See what will be sent", "這段文字裡沒有找到訂單。回到 AI 的 App，複製它的整段回覆，再貼一次。": "No bookings found in this text. Go back to the AI app, copy its whole reply and paste again.", "第二步，共兩步": "Step 2 of 2", "把 AI 的回覆貼回來": "Paste the AI reply here", "打開 AI 的 App，等它回覆完。": "Open the AI app and wait for it to finish.", "複製它的整段回覆。": "Copy its whole reply.", "回到這裡，按「貼上 AI 的回覆」。": "Come back and tap Paste AI reply.", "重新傳一次給 AI": "Send to AI again", "不要這張": "Leave this out", "加回來": "Put it back", "對照一下日期和時間。點一張可以打開修改。": "Check the dates and times. Tap a ticket to edit it.", "不存了": "Don't save",
   "編輯或刪除這趟": "Edit or delete this trip", "整趟刪除，連同 {0} 張票": "Delete trip and {0} ticket(s)", "只刪除行程，票留著": "Delete trip only, keep tickets", "刪除這趟行程": "Delete this trip", "刪除「{0}」和裡面的 {1} 張票？票會放進「我的」的「最近刪除」，{2} 天內可以找回來。": "Delete “{0}” and its {1} ticket(s)? They go to Recently deleted under Me and can be restored for {2} days.", "整趟刪除": "Delete trip",
   "還沒有日期": "No date yet", "分成 {0} 趟。": "Split into {0} trips. ", "分錯趟也沒關係，存好後打開那張票，按「修改這張票」，在「行程」換一趟。": "Wrong trip? After saving, open the ticket, tap Edit this ticket and change Trip.", "另開一趟": "Start a new trip",
+  "備份檔太大或內容不正常，沒有還原任何資料": "This backup is too large or looks damaged. Nothing was restored.", "檔案超過 50 MB，改用截圖或拆成小一點的檔案": "This file is over 50 MB. Use a screenshot or a smaller file.", "PDF 超過 500 頁，先把票券那幾頁另存成一份": "This PDF has over 500 pages. Save just the ticket pages first.", "有 {0} 項內容從其他 App 或網頁傳進來。是你剛剛分享的嗎？": "{0} item(s) came in from another app or web page. Did you just share this?", "不是的話按取消，會直接丟掉。": "If not, tap Cancel and it will be discarded.", "是，收下": "Yes, keep it", "直接開啟 TripDeck": "Open TripDeck directly",
   "駐義大利台北代表處": "Taipei Office, Rome", "駐米蘭台北辦事處": "Taipei Office, Milan"
 };
 const names = new Map();

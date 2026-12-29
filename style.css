@@ -92,7 +92,7 @@ main.in>:not(.dock,.show){animation:in .24s var(--out)}
 .kind{display:flex;justify-content:space-between;gap:12px;color:var(--soft);font-size:var(--f1)}
 .date,.route{margin-top:8px;font-weight:600;line-height:1.4;color:var(--ink)}
 .date{font-size:var(--f3)}
-.route{display:flex;align-items:center;gap:14px;font-size:var(--f3);white-space:nowrap}
+.route{--n:46;display:flex;align-items:center;gap:14px;font-size:min(var(--f3),calc(var(--n)*1px),calc(var(--n)*1vw/3.8));white-space:nowrap}
 .route i{flex:1;min-width:16px;border-top:1px solid currentColor;opacity:.55}
 .name{margin-top:10px;font-size:var(--f2);line-height:1.4;overflow-wrap:anywhere}
 .cells{display:flex;flex-wrap:wrap;gap:6px 30px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
@@ -491,3 +491,5 @@ input::-webkit-search-cancel-button{filter:grayscale(1)}
 .pickone .plain{flex:none;padding:0;border:0;color:var(--soft)}
 .tripedit{margin:0 0 8px}
 .sec:has(small){display:flex;justify-content:space-between;align-items:baseline;gap:16px}.sec small{font-weight:400;text-align:right}
+/* 地名越長字越小。寫成 class 而不是行內樣式，CSP 才能禁止行內樣式 */
+.fit-6{--n:6}.fit-7{--n:7}.fit-8{--n:8}.fit-9{--n:9}.fit-10{--n:10}.fit-11{--n:11}.fit-12{--n:12}.fit-13{--n:13}.fit-14{--n:14}.fit-15{--n:15}.fit-16{--n:16}.fit-17{--n:17}.fit-18{--n:18}.fit-19{--n:19}.fit-20{--n:20}.fit-21{--n:21}.fit-22{--n:22}.fit-23{--n:23}.fit-24{--n:24}.fit-25{--n:25}.fit-26{--n:26}.fit-27{--n:27}.fit-28{--n:28}.fit-29{--n:29}.fit-30{--n:30}.fit-31{--n:31}.fit-32{--n:32}.fit-33{--n:33}.fit-34{--n:34}.fit-35{--n:35}.fit-36{--n:36}.fit-37{--n:37}.fit-38{--n:38}.fit-39{--n:39}.fit-40{--n:40}.fit-41{--n:41}.fit-42{--n:42}.fit-43{--n:43}.fit-44{--n:44}.fit-45{--n:45}

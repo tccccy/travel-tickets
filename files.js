@@ -95,6 +95,7 @@ async function pdf() {
 }
 /* 儲存原則：原檔一個位元都不改；另外只存一張小縮圖，和有條碼那一頁的清楚畫面。
    其他頁要看的時候再從原檔畫出來。 */
+export const MAX_FILE = 50e6, MAX_PDF = 500, MAX_PIXELS = 120e6; // 再大就會把手機的記憶體吃光
 export const MAX_PAGES = 20; // 掃條碼和讀文字的頁數上限，原檔不受限
 const THUMB = 420;
 async function thumbOf(src, w, h) {
@@ -113,6 +114,7 @@ export async function renderPage(f, i) {
 }
 // ocr：沒有文字可讀的截圖才會呼叫，傳入圖片，回傳文字
 export async function processFile(file, ocr) {
+  if (file.size > MAX_FILE) throw new Error(L('檔案超過 50 MB，改用截圖或拆成小一點的檔案'));
   const type = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : '');
   const f = { id: uid(), name: file.name || L('附件'), type, data: await file.arrayBuffer(), pages: [], qr: [], codes: [], thumb: null, words: '' };
   const zip = new Uint8Array(f.data.slice(0, 2)), isZip = zip[0] === 80 && zip[1] === 75;
@@ -126,6 +128,7 @@ export async function processFile(file, ocr) {
     try {
       let doc;
       try { doc = await task.promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? L('這個 PDF 有密碼，先解除密碼或改用截圖') : L('這個 PDF 打不開，改用截圖試試')); }
+      if (doc.numPages > MAX_PDF) throw new Error(L('PDF 超過 500 頁，先把票券那幾頁另存成一份'));
       f.total = doc.numPages; f.pages = Array(doc.numPages).fill(null); let first = null;
       for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES); i++) {
         const { p, c } = await draw(doc, i);
@@ -139,11 +142,13 @@ export async function processFile(file, ocr) {
       }
       if (f.qr.length && f.codes[0].page > 0) f.pages[0] = null; // 條碼在後面幾頁，第一頁要看再畫
       f.thumb ||= first;
+      f.words = f.words.slice(0, 200000);
       if (f.words.trim().length > 20) f.hint = guess(f.words, f.name);
     } finally { task.destroy(); }
   } else {
     const { im, done } = await loadImage(new Blob([f.data], { type }));
     try {
+      if (im.naturalWidth * im.naturalHeight > MAX_PIXELS) throw new Error(L('圖片太大，無法處理'));
       for (const x of await findCodes(im, im.naturalWidth, im.naturalHeight)) { f.qr.push(x.data); f.codes.push({ wide: x.wide, page: 0 }); }
       f.thumb = await thumbOf(im, im.naturalWidth, im.naturalHeight);
       if (ocr) { f.words = await ocr(im, im.naturalWidth, im.naturalHeight).catch(() => ''); if (f.words.trim().length > 12) { f.hint = guess(f.words, heading(f.words)); f.ocr = true; } }

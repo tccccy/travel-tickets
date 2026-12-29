@@ -43,6 +43,10 @@ Cloudflare Pages
 
 同一個 `帳號.github.io` 底下的網頁共用儲存空間，前綴只能避免撞名，擋不住其他網頁讀取。不要在這個帳號放來路不明的網頁。
 
+## 上限
+
+單檔 50 MB、PDF 500 頁、圖片一億二千萬像素；還原備份前先看目錄，總量超過 1.5 GB 或解開後大得不合理就拒收。分享進來的內容要使用者確認才讀。頁面被放進別的網站時不會啟動。
+
 ## 檔案
 
 - `app.js`：畫面與路由
@@ -51,7 +55,7 @@ Cloudflare Pages
 - `ocr.js`、`ocr/`：離線認字，中文和英文
 - `sources.js`：訂票平台的寫法、官網、會不會更新 QR code
 - `intake.js`：貼上 AI 結果，檢查欄位，用「平台＋訂單號」找重複
-- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`、`node tests/trips.mjs`
+- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`、`node tests/trips.mjs`、`node tests/safety.mjs`
 - `read.js`：從文字讀出日期、時間、訂單號
 - `trips.js`：分行程、分天、衝突、行事曆檔
 - `remind.js`：首頁提醒條
@@ -63,7 +67,7 @@ Cloudflare Pages
 - `guide.js` 使用教學的動畫和說明
 - `style.css`、`backup.js`、`sw.js`
 - `fonts/`：思源宋體（手機沒有內建宋體時才讀）、Source Serif 子集（英數字，改名 TripDeck Latin）；都是 SIL OFL
-- `lib/`：pdf.js、jsQR、fflate、bwip-js、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
+- `lib/`：pdf.js、jsQR、fflate、zxing-wasm；授權連同 Tesseract 都在 `lib/LICENSES.txt`
 
 這個 repo 是公開的，不要把真實訂單、護照或 QR code 放進來。
 

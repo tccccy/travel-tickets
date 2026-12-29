@@ -76,16 +76,16 @@ const tryParse = s => { try { return JSON.parse(s); } catch { return undefined; 
 const mend = s => s.replace(/[“”„‟＂]/g, '"').replace(/"\s*：/g, '":').replace(/，(?=\s*["}\]])/g, ',').replace(/,(\s*[}\]])/g, '$1').replace(/(["\dle}\]])(\s*\n\s*")(?=[A-Za-z_]+"\s*:)/g, '$1,$2');
 // 把一個個 { } 切出來。最後一個沒收尾的也留著，能讀幾欄算幾欄
 function chunks(s) {
-  const out = []; const stack = []; let str = false, last = -1;
+  const out = [], stack = []; let str = false; // stack：[開始位置, 裡面有沒有已經切出來的票]，只留最裡層那一個
+  const take = (e, end) => { const x = s.slice(e[0], end); if (e[1]) return true; if (!KEYISH.test(x)) return false; out.push(x); return true; };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (str) { if (c === '\\') i++; else if (c === '"') str = false; continue; }
-    if (c === '"') str = true; else if (c === '{') stack.push(i);
-    else if (c === '}' && stack.length) { const a = stack.pop(); out.push([a, i + 1]); last = i + 1; }
+    if (c === '"') str = true; else if (c === '{') stack.push([i, false]);
+    else if (c === '}' && stack.length) { const e = stack.pop(); if (stack.length < 40 && take(e, i + 1) && stack.length) stack.at(-1)[1] = true; }
   }
-  if (stack.length) out.push([Math.max(stack.at(-1), 0), s.length]);
-  const flat = out.filter(([a, b]) => !out.some(([c, d]) => (c > a && d <= b) && KEYISH.test(s.slice(c, d))));
-  return flat.map(([a, b]) => s.slice(a, b)).filter(x => KEYISH.test(x));
+  if (stack.length) take(stack.at(-1), s.length);
+  return out;
 }
 // 整段讀不懂時，一欄一欄抓
 function loose(s) {
