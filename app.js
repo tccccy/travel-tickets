@@ -632,12 +632,18 @@ async function intoOld(files) {
   if (!files.length) { dirty = false; landed.push(...hits.map(x => x.b.id)); location.replace(names.length === 1 ? '#/b/' + hits[0].b.id : '#/all'); }
   return true;
 }
+// 選了自動分的那一趟，或另開一趟：先把那趟固定下來，票才搬得過去
+async function settleTrip(n, autos) {
+  const t = autos.find(t => t.id === n.trip), to = { id: uid(), name: t ? t.name : L(n.city) || n.title, start: t ? t.start : '', end: t ? t.end : '', cities: '' };
+  await write((bs, fs, ts) => { ts.put(to); (t?.items || []).filter(b => b.id !== n.id).forEach(b => bs.put({ ...b, trip: to.id })); });
+  n.trip = to.id;
+}
 async function pageForm(id) {
   const old = id ? await getOne(id) : null, turn = ++round;
   if (id && !old) return missing();
   let files = id ? await filesOf(id) : [], inbox = [];
   const queued = !id && queue.length ? queue.shift() : null, people = byMe(await getAll('people'));
-  const defs = await getAll('trips'), b = old || normalize({ type: 'ticket', tz: lastZone() }), v = k => esc(b[k]);
+  const trips = await load(), defs = trips.filter(t => t.def), autos = trips.filter(t => !t.def && t.items.some(x => x.id !== id)), b = old || normalize({ type: 'ticket', tz: lastZone() }), v = k => esc(b[k]);
   const more = !!id && ['endDate', 'endTime', 'code', 'address', 'addressLocal', 'phone', 'cancelBy', 'note', 'service', 'coach', 'seat', 'terminal', 'gate', 'addressEnd', 'price', 'source', 'party', 'guest', 'link'].some(k => b[k]) || b.online || b.idcheck;
   dirty = false;
   view.innerHTML = `<h1>${id ? L('編輯這張票') : queued ? `${L`核對第 ${queued.n} 張，共 ${queued.of} 張`}` : L('加入一張票')}</h1>${id || queued ? '' : installNote()}
@@ -649,7 +655,7 @@ async function pageForm(id) {
   <div class="two"><label><span id="l1">${L('日期')}</span><input type="date" name="date" value="${v('date')}"></label><label>${L('時間')}<input type="time" name="time" value="${v('time')}"></label></div><p class="err" id="e-date" role="alert"></p>
   <label>${L('城市')}<input name="city" value="${esc(L(b.city))}" placeholder="${L('曼谷')}" autocomplete="off"></label>
   <label>${L('哪裡的時間')}<select name="tz">${zoneOptions(b.tz, L('跟著手機所在地'))}</select></label>
-  <label>${L('行程')}<select name="trip"><option value="">${L('依日期自動安排')}</option>${defs.map(t => `<option value="${t.id}" ${b.trip === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+  <label>${L('行程')}<select name="trip"><option value="">${L('依日期自動安排')}</option>${defs.map(t => `<option value="${t.id}" ${b.trip === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}${autos.map(t => `<option value="${t.id}">${esc(`${t.name}　${fmtDate(t.start).split('　')[0]}`)}</option>`).join('')}<option value="new">${L('另開一趟')}</option></select></label>
   <details id="more" ${more ? 'open' : ''}><summary>${L('更多')}</summary>
   <div class="two"><label><span id="l2"></span><input type="date" name="endDate" value="${v('endDate')}"></label><label>${L('時間')}<input type="time" name="endTime" value="${v('endTime')}"></label></div><p class="err" id="e-end" role="alert"></p>
   <label id="ez">${L('抵達地的時間')}<select name="endTz">${zoneOptions(b.endTz, L('和出發地相同'))}</select></label>
@@ -755,6 +761,7 @@ async function pageForm(id) {
     if (bad) return bad.scrollIntoView({ block: 'center' });
     btn.disabled = true;
     try {
+      if (n.trip === 'new' || n.trip.startsWith('auto-')) await settleTrip(n, autos);
       await saveBooking(n, files.map(({ hint, ocr, inbox, ...f }) => f));
       if (queue.length || queued) { const c = files[0]?.inbox && await caches.open('travel-tickets-inbox'); if (c) await c.delete(files[0].inbox); } else await clearInbox();
       dirty = false; persist();
@@ -1025,7 +1032,11 @@ let pasteFail = false;
 const ASK = [['title', '名稱'], ['type', '類型'], ['date', '開始日期', 'date'], ['time', '開始時間', 'time'], ['endDate', '結束日期', 'date'], ['endTime', '結束時間', 'time'], ['tz', '時區'], ['endTz', '抵達地時區'], ['city', '城市'], ['code', '訂單號'], ['source', '訂票平台'], ['address', '地址（英文或中文）'], ['addressLocal', '地址（當地文字）'], ['phone', '電話', 'tel'], ['guest', '旅伴姓名'], ['party', '人數'], ['cancelBy', '免費取消到', 'date'], ['cancelTime', '取消時間', 'time'], ['service', '航班或車次'], ['coach', '車廂'], ['seat', '座位'], ['terminal', '航廈'], ['gate', '登機門或入口'], ['addressEnd', '還車地點'], ['link', '官方連結', 'url'], ['note', '備註']];
 const ONLY = { endTz: ['flight', 'train'], service: ['flight', 'train'], coach: ['train'], seat: ['flight', 'train', 'ticket', 'event'], terminal: ['flight'], gate: ['flight', 'ticket', 'event'], addressEnd: ['rental'] };
 const readable = (k, v) => !v ? L('空白') : v === true ? L('是') : ['date', 'endDate', 'cancelBy'].includes(k) ? fmtDate(v).split('　')[0] : ['time', 'endTime', 'cancelTime'].includes(k) ? clock(v) : k === 'tz' || k === 'endTz' ? zoneName(v) : k === 'type' ? TYPES[v] : v;
-function review(xs, broken) {
+async function review(xs, broken) {
+  // 先照存好後的樣子分一次行程，讓使用者存之前就看到
+  const have = await getAll('bookings'), defs = await getAll('trips'), later = xs.map(x => x.old ? merge(x.b, x.old) : normalize(x.b)), mine = new Map(later.map((b, i) => [b.id, xs[i]]));
+  const groups = groupTrips([...have.filter(b => !mine.has(b.id)), ...later.filter(b => b.date)], defs).map(t => ({ t, xs: t.items.filter(b => mine.has(b.id)).map(b => mine.get(b.id)) })).filter(g => g.xs.length), lost = xs.filter(x => !x.b.date);
+  if (lost.length) groups.push({ t: null, xs: lost });
   const done = async () => {
     const put = xs.filter(x => x.pick === 'new' || x.pick === 'update').map(x => x.pick === 'update' ? merge(x.b, x.old) : normalize(x.b));
     const sad = xs.find(x => (x.pick === 'new' || x.pick === 'update') && (!x.b.title || !validDate(x.b.date)));
@@ -1062,9 +1073,9 @@ function review(xs, broken) {
     if (!x.same) acts.append(...(x.old ? [opt('update', L('更新')), opt('skip', L('略過'))] : [el('button', { type: 'button', className: 'plain', on: { click: e => { x.pick = x.pick === 'new' ? 'skip' : 'new'; e.currentTarget.textContent = x.pick === 'new' ? L('不要這張') : L('加回來'); paint(); tell(); } }, text: L('不要這張') })]));
     paint(); return el('li', {}, box, acts);
   };
-  view.replaceChildren(el('h1', { text: `${L`讀到 ${xs.length} 張票`}` }), el('p', { className: 'lead', text: L('對照一下日期和時間。點一張可以打開修改。') }),
-    ...[broken && el('p', { className: 'note', text: L('這段文字有缺漏，只讀出看得懂的部分。票的數量也核對一下。') })].filter(Boolean), el('ul', { className: 'found' }, xs.map(card)),
-    el('p', { className: 'err' }), el('p', { className: 'lead', text: L('存好後，再把官方的 PDF 或截圖加進每張票。') }),
+  view.replaceChildren(el('h1', { text: `${L`讀到 ${xs.length} 張票`}` }), el('p', { className: 'lead', text: groups.filter(g => g.t).length > 1 ? `${L`分成 ${groups.filter(g => g.t).length} 趟。`}${L('對照一下日期和時間。點一張可以打開修改。')}` : L('對照一下日期和時間。點一張可以打開修改。') }),
+    ...[broken && el('p', { className: 'note', text: L('這段文字有缺漏，只讀出看得懂的部分。票的數量也核對一下。') })].filter(Boolean), ...groups.flatMap(g => [el('h2', { className: 'sec' }, el('span', { text: g.t ? g.t.name : L('還沒有日期') }), g.t && el('small', { text: tripMeta({ ...g.t, countries: [] }) })), el('ul', { className: 'found' }, g.xs.map(card))]),
+    el('p', { className: 'err' }), el('p', { className: 'lead', text: L('存好後，再把官方的 PDF 或截圖加進每張票。') }), el('p', { className: 'lead', text: L('分錯趟也沒關係，存好後打開那張票，按「修改這張票」，在「行程」換一趟。') }),
     el('div', { className: 'dock' }, el('div', { className: 'row' }, el('button', { className: 'btn', id: 'back', text: L('不存了') }), el('button', { className: 'btn main', id: 'ok' }))));
   $('.err').setAttribute('role', 'alert'); $('#ok').onclick = done; $('#back').onclick = async () => { if (dirty && !await ask(L('放棄還沒儲存的修改？'), L('放棄'))) return; dirty = false; go('/today'); }; tell(); scrollTo(0, 0);
 }

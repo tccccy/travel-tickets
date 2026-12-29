@@ -490,3 +490,4 @@ input::-webkit-search-cancel-button{filter:grayscale(1)}
 #again{margin-top:20px}
 .pickone .plain{flex:none;padding:0;border:0;color:var(--soft)}
 .tripedit{margin:0 0 8px}
+.sec:has(small){display:flex;justify-content:space-between;align-items:baseline;gap:16px}.sec small{font-weight:400;text-align:right}

@@ -51,7 +51,7 @@ Cloudflare Pages
 - `ocr.js`、`ocr/`：離線認字，中文和英文
 - `sources.js`：訂票平台的寫法、官網、會不會更新 QR code
 - `intake.js`：貼上 AI 結果，檢查欄位，用「平台＋訂單號」找重複
-- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`
+- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`、`node tests/trips.mjs`
 - `read.js`：從文字讀出日期、時間、訂單號
 - `trips.js`：分行程、分天、衝突、行事曆檔
 - `remind.js`：首頁提醒條

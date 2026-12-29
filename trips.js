@@ -14,20 +14,39 @@ const lastDate = b => { const d = b.endDate || wall(finishOf(b) - 1, b.endTz || 
 
 const homeOf = xs => { for (const b of xs) { const r = route(b); if (r) return r[0]; } return ''; };
 
-/* 分行程：使用者指定的優先，其次落在某趟日期內，其餘把相隔四天內的票歸成同一趟 */
+/* 分行程：使用者指定的優先，其次落在某趟日期內，其餘自動分：
+   從家出發就是新的一趟，回到家就結束。沒有交通票可以判斷時，看隔幾天、是不是同一國 */
+const land = c => place(c || '')?.country || '';
+// 家：第一段的出發地或最後一段的目的地，哪個出現比較多次就是哪個。轉機的城市不會被當成家
+function homeCity(xs) {
+  const rs = xs.map(route).filter(Boolean).map(r => r.map(c => place(c)?.name || c)); if (!rs.length) return '';
+  const n = c => rs.flat().filter(x => x === c).length, a = rs[0][0], z = rs.at(-1)[1]; return n(z) > n(a) ? z : a;
+}
 export function groupTrips(list, defs, now = Date.now()) {
   const sorted = [...list].sort(byStart), made = new Map(defs.map(d => [d.id, { ...d, def: true, items: [] }])), loose = [];
   for (const b of sorted) {
     const own = made.get(b.trip) || defs.filter(d => d.start && d.end && b.date >= d.start && b.date <= d.end).map(d => made.get(d.id))[0];
     if (own) own.items.push(b); else loose.push(b);
   }
+  const home = homeCity(sorted), base = land(home), at = c => place(c)?.name || c;
+  const abroad = c => !!base && !!land(c) && land(c) !== base;
+  const goes = b => { const r = route(b); if (!r || !home) return ''; const [a, z] = r; return at(a) === home && at(z) !== home || !abroad(a) && !!land(a) && abroad(z) ? 'out' : at(z) === home || abroad(a) && !abroad(z) && !!land(z) ? 'back' : ''; };
   const autos = [];
-  for (const b of loose) {
-    const t = autos.at(-1);
-    const home = t && homeOf(t.items), back = home && route(b)?.[1] === home && dayDiff(t.end, b.date) <= 45;
-    if (t && (dayDiff(t.end, b.date) <= 4 || back)) { t.items.push(b); if (lastDate(b) > t.end) t.end = lastDate(b); }
-    else autos.push({ id: 'auto-' + b.id, name: '', items: [b], end: lastDate(b) });
-  }
+  loose.forEach((b, i) => {
+    const t = autos.at(-1), way = goes(b), gap = t ? dayDiff(t.end, b.date) : 0, here = cityOf(b);
+    let join = !!t && gap <= 4;
+    if (join || t) {
+      if (t.closed) join = gap <= 0 && way !== 'out' && !abroad(here); // 到家當天的接送
+      else if (way === 'out') join = !t.out && gap <= 1 && t.items.every(x => !cityOf(x) || at(cityOf(x)) === home || x.date === b.date); // 去機場的接送、當天入住但沒寫時間的飯店
+      else if (t.out) { // 出發了還沒回家：後面找得到回程，中間空幾天都算同一趟
+        const rest = loose.slice(i), stop = rest.findIndex(x => goes(x) === 'out'), ret = rest.findIndex(x => goes(x) === 'back');
+        join = gap <= 4 || ret >= 0 && (stop < 0 || ret < stop) && dayDiff(t.end, rest[ret].date) <= 60;
+      } else join = gap <= 4 && (gap <= 1 || !here || t.items.some(x => land(cityOf(x)) === land(here)));
+    }
+    let to = t; if (!join) autos.push(to = { id: 'auto-' + b.id, name: '', items: [], end: b.date });
+    to.items.push(b); if (lastDate(b) > to.end) to.end = lastDate(b);
+    if (way === 'out') to.out = true; if (way === 'back') to.closed = true;
+  });
   return [...made.values(), ...autos].map(t => describe(t, now)).sort((a, b) => a.start.localeCompare(b.start));
 }
 function describe(t, now) {
