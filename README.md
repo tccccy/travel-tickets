@@ -4,8 +4,6 @@
 
 出示時一律先顯示官方原檔。TripDeck 自己的票卡只用來整理和查詢，不拿來驗票。
 
-本專案以 Claude 協作開發：由我規劃需求與產品方向，並實際試用驗收。
-
 ## 放上網（擇一，必須是 https）
 
 GitHub Pages
@@ -57,7 +55,7 @@ Cloudflare Pages
 - `ocr.js`、`ocr/`：離線認字，中文和英文
 - `sources.js`：訂票平台的寫法、官網、會不會更新 QR code
 - `intake.js`：貼上 AI 結果，檢查欄位，用「平台＋訂單號」找重複
-- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`、`node tests/trips.mjs`、`node tests/safety.mjs`
+- `tests/`：假資料和檢查，`node tests/run.mjs`、`node tests/ai.mjs`、`node tests/trips.mjs`、`node tests/safety.mjs`、`node tests/again.mjs`
 - `read.js`：從文字讀出日期、時間、訂單號
 - `trips.js`：分行程、分天、衝突、行事曆檔
 - `remind.js`：首頁提醒條

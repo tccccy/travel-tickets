@@ -519,3 +519,4 @@ input::-webkit-search-cancel-button{filter:grayscale(1)}
 .ready{display:flex;align-items:center;gap:14px;margin:20px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--card);background:var(--paper);font-weight:600}
 .ready .ico{width:28px;height:28px;padding:5px;border-radius:50%;background:var(--bone);color:var(--soft);stroke-width:2.4}.ready.ok .ico{background:var(--accent);color:var(--on-accent)}
 .ready>.yes,.ready>.no{flex:none;display:grid}.ready>.yes,.ready.ok>.no{display:none}.ready.ok>.yes{display:grid}.ready+.lead{margin-top:20px}
+.known{margin-top:28px}.known .found{margin-top:0;border-top:0}.pickone .plain{padding:6px 0;text-align:left}

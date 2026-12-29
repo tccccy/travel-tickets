@@ -4,6 +4,7 @@ import { L, zh } from './i18n.js';
 import { TYPES, todayIn, uid, normalize, validDate, validTime, validZone, startOf, wall } from './data.js';
 import { place } from './places.js';
 import { sourceOf } from './sources.js';
+import { route } from './trips.js';
 
 export const FORMAT = 1;
 const SAMPLE = { schema_version: FORMAT, bookings: [{
@@ -151,29 +152,63 @@ export function toBooking(x) {
   if (b.endDate === b.date && b.type !== 'hotel') b.endDate = '';
   return { b: normalize(b), warn };
 }
-export function readAI(text) { const { list, broken } = rows(text); return { items: list.map(toBooking), broken }; }
+export function readAI(text) { const { list, broken } = rows(text); return { ...dedupe(list.map(toBooking)), broken }; }
 
-/* ---------- 重複：平台＋訂單號 ---------- */
+/* ---------- 重複：AI 每次寫法會不一樣，所以不只看訂單號 ---------- */
 const flat = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\d]/gu, '');
-const samePlace = (a, b) => !a.source || !b.source || flat(a.source) === flat(b.source); // 舊票沒有平台欄位
+const pairs = s => new Set([...s].slice(1).map((c, i) => [...s][i] + c));
+// 名稱像不像：一樣、一個包含另一個，或大半的字相同
+export function alike(a, b) {
+  a = flat(a); b = flat(b); if (!a || !b) return false; if (a === b || Math.min(a.length, b.length) > 2 && (a.includes(b) || b.includes(a))) return true;
+  const p = pairs(a), q = pairs(b), n = [...p].filter(x => q.has(x)).length; return 2 * n / (p.size + q.size) >= .5;
+}
+const spot = c => flat(place(c)?.name || c);
+// 兩張票的關係：same 同一張、ask 可能是、空字串 不是
+function relate(n, o) {
+  const eq = !!n.code && flat(n.code) === flat(o.code), clash = !!n.code && !!o.code && !eq, shop = !!n.source && !!o.source, oneShop = shop && flat(n.source) === flat(o.source);
+  if (!eq && (!n.date || n.date !== o.date)) return '';
+  if (n.type !== o.type && n.type !== 'other' && o.type !== 'other') return eq && n.date === o.date && n.time === o.time ? 'ask' : '';
+  const r = route(n), q = route(o); if (r && q && (spot(r[0]) !== spot(q[0]) || spot(r[1]) !== spot(q[1]))) return ''; // 去程和回程
+  const like = !!(r && q) || alike(n.title, o.title) || !!n.service && flat(n.service) === flat(o.service), day = n.date === o.date, time = !n.time || !o.time || n.time === o.time, exact = !!n.time && n.time === o.time;
+  if (eq) return day ? (like ? time || n.type === 'hotel' : exact || n.type === 'hotel') ? shop && !oneShop && !like ? 'ask' : 'same' : 'ask' : !n.date || !o.date || like && (!shop || oneShop) ? 'ask' : '';
+  if (clash) return !oneShop && like && time ? 'ask' : ''; // 同平台兩個訂單號，就是買了兩筆
+  return like ? time || n.type === 'hotel' ? 'same' : 'ask' : exact && !!n.city && spot(n.city) === spot(o.city) ? 'ask' : '';
+}
+const other = (a, b, k) => !!a[k] && !!b[k] && flat(a[k]) !== flat(b[k]);
+// 同一份回覆裡列了兩次的只留一張；座位或旅客不同的是兩個人的票，都留
+export function dedupe(items) {
+  const out = []; let twice = 0;
+  for (const x of items) {
+    const at = out.findIndex(y => relate(x.b, y.b) === 'same' && x.b.date && x.b.time === y.b.time && alike(x.b.title, y.b.title) && !['seat', 'guest', 'coach', 'endDate'].some(k => other(x.b, y.b, k)));
+    if (at < 0) { out.push(x); continue; }
+    twice++; const y = out[at]; for (const k of FIELDS) if (!y.b[k] && x.b[k]) y.b[k] = x.b[k];
+  }
+  return { items: out, twice };
+}
+// have 可以包含最近刪除的票。kind：new 新的、same 已經有、ask 要問、gone 之前刪掉的
 export function matchOld(items, have) {
-  const used = new Set();
-  return items.map(({ b, warn }) => {
-    const free = have.filter(o => !used.has(o.id)); let old;
-    if (b.code) {
-      const near = free.filter(o => flat(o.code) === flat(b.code) && samePlace(o, b)), twins = items.filter(x => flat(x.b.code) === flat(b.code) && samePlace(x.b, b)).length;
-      // 來回票、連住兩間：同一個訂單號有好幾張，再用名稱和日期分
-      old = near.length === 1 && twins === 1 ? near[0] : near.find(o => o.type === b.type && flat(o.title) === flat(b.title)) || near.find(o => o.type === b.type && o.date === b.date && o.time === b.time);
-    } else old = free.find(o => o.type === b.type && flat(o.title) === flat(b.title) && o.date === b.date && o.time === b.time);
-    if (old) used.add(old.id);
-    return { b, warn, old: old || null };
+  const all = [];
+  items.forEach(({ b }, i) => have.forEach(o => {
+    const r = relate(b, o); if (!r || o.gone && r !== 'same') return;
+    all.push({ i, o, r, n: (r === 'same' ? 40 : 0) + (b.code && flat(b.code) === flat(o.code) ? 20 : 0) + (o.gone ? -50 : 0) + (b.date === o.date ? 6 : 0) + (b.time === o.time ? 3 : 0) + (flat(b.title) === flat(o.title) ? 2 : 0) - (other(b, o, 'seat') ? 4 : 0) - (other(b, o, 'guest') ? 4 : 0) });
+  }));
+  const hit = new Map(), used = new Set();
+  for (const c of all.sort((a, b) => b.n - a.n)) if (!hit.has(c.i) && !used.has(c.o.id)) { hit.set(c.i, c); used.add(c.o.id); }
+  return items.map(({ b, warn }, i) => {
+    const c = hit.get(i); if (!c) return { b, warn, old: null, kind: 'new' };
+    return { b, warn, old: c.o, maybe: c.r === 'ask' && !!b.code && !!c.o.code && flat(b.code) !== flat(c.o.code) || c.r === 'ask' && !b.code, kind: c.o.gone ? 'gone' : c.r === 'ask' || hard(b, c.o).length ? 'ask' : 'same' };
   });
 }
 export const FIELDS = ['title', 'type', 'date', 'time', 'endDate', 'endTime', 'tz', 'endTz', 'city', 'code', 'source', 'address', 'addressLocal', 'phone', 'guest', 'party', 'cancelBy', 'cancelTime', 'service', 'coach', 'seat', 'terminal', 'gate', 'addressEnd', 'price', 'cur', 'link', 'note'];
 // 只帶 AI 有寫、而且不一樣的欄位；空的不會蓋掉原本的
 export const changes = (n, old) => FIELDS.filter(k => n[k] && n[k] !== old[k] && !(k === 'type' && n.type === 'other')).concat(['online', 'idcheck'].filter(k => n[k] && !old[k]));
-export function merge(n, old) {
-  const ks = changes(n, old), b = normalize({ ...old, ...Object.fromEntries(ks.map(k => [k, n[k]])), updated: Date.now() });
+// 真的會影響行程的欄位才問；名稱、地址、備註只是寫法不同的，保留手機裡的
+const REAL = ['date', 'time', 'endDate', 'endTime', 'tz', 'endTz', 'cancelBy', 'cancelTime', 'service', 'coach', 'seat', 'terminal', 'gate', 'addressEnd'];
+const hard = (n, old) => REAL.filter(k => n[k] && old[k] && flat(n[k]) !== flat(old[k]));
+// 要寫進去的欄位：原本空白的補上，會影響行程的更新，加上使用者在核對時自己改的
+export const plan = (n, old, touched) => changes(n, old).filter(k => !old[k] || touched?.has(k) || hard(n, old).includes(k));
+export function merge(n, old, ks = changes(n, old)) {
+  const b = normalize({ ...old, ...Object.fromEntries(ks.map(k => [k, n[k]])), gone: 0, updated: Date.now() });
   if (old.date !== b.date || old.time !== b.time) b.checked = 0;
   return b;
 }

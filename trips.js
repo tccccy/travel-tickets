@@ -40,14 +40,22 @@ export function groupTrips(list, defs, now = Date.now()) {
       else if (way === 'out') join = !t.out && gap <= 1 && t.items.every(x => !cityOf(x) || at(cityOf(x)) === home || x.date === b.date); // 去機場的接送、當天入住但沒寫時間的飯店
       else if (t.out) { // 出發了還沒回家：後面找得到回程，中間空幾天都算同一趟
         const rest = loose.slice(i), stop = rest.findIndex(x => goes(x) === 'out'), ret = rest.findIndex(x => goes(x) === 'back');
-        join = gap <= 4 || ret >= 0 && (stop < 0 || ret < stop) && dayDiff(t.end, rest[ret].date) <= 60;
+        join = gap <= 4 || abroad(here) && gap <= 14 && t.items.some(x => land(cityOf(x)) === land(here)) || ret >= 0 && (stop < 0 || ret < stop) && dayDiff(t.end, rest[ret].date) <= 60;
       } else join = gap <= 4 && (gap <= 1 || !here || t.items.some(x => land(cityOf(x)) === land(here)));
     }
     let to = t; if (!join) autos.push(to = { id: 'auto-' + b.id, name: '', items: [], end: b.date });
     to.items.push(b); if (lastDate(b) > to.end) to.end = lastDate(b);
     if (way === 'out') to.out = true; if (way === 'back') to.closed = true;
   });
-  return [...made.values(), ...autos].map(t => describe(t, now)).sort((a, b) => a.start.localeCompare(b.start));
+  // 後來才加的票緊接在使用者編輯過的行程前後、又是同一國，就併進去，不另開一趟
+  const near = (t, d) => {
+    const mine = made.get(d.id).items, ends = [d.end, ...mine.map(lastDate)].sort().at(-1), from = [d.start, ...mine.map(b => b.date)].sort()[0], lands = xs => new Set(xs.map(cityOf).map(land).filter(c => c && c !== base)), there = lands(mine);
+    citiesIn(d.cities || '').concat(citiesIn(d.name || '')).forEach(c => land(c) && land(c) !== base && there.add(land(c)));
+    if (dayDiff(ends, t.items[0].date) > 1 || dayDiff(t.end, from) > 1 || t.out && mine.some(b => goes(b) === 'out')) return false;
+    const here = lands(t.items); return here.size ? [...here].some(c => there.has(c)) : t.items.every(b => goes(b) === 'back') && !mine.some(b => goes(b) === 'back');
+  };
+  const rest = autos.filter(t => { const d = defs.find(d => d.start && d.end && near(t, d)); if (d) made.get(d.id).items.push(...t.items); return !d; });
+  return [...made.values(), ...rest].map(t => describe({ ...t, items: [...t.items].sort(byStart) }, now)).sort((a, b) => a.start.localeCompare(b.start));
 }
 function describe(t, now) {
   const xs = t.items, dates = [t.def && t.start, ...xs.map(b => b.date)].filter(Boolean), ends = [t.def && t.end, ...xs.map(lastDate)].filter(Boolean);
